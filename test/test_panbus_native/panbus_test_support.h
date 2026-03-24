@@ -1,78 +1,172 @@
 #pragma once
 
+#include <cstddef>
 #include <deque>
+#include <functional>
+#include <limits>
+#include <map>
 #include <stdint.h>
+#include <utility>
 #include <vector>
 
 #include "PanBusT.h"
 
-class FakeSerial {
- public:
-  size_t write(const uint8_t* buffer, size_t size) {
-    transmitted_.insert(transmitted_.end(), buffer, buffer + size);
-    return size;
-  }
-
-  size_t readBytes(uint8_t* buffer, size_t length) {
-    size_t count = 0;
-    while (count < length && !received_.empty()) {
-      buffer[count++] = received_.front();
-      received_.pop_front();
-    }
-    return count;
-  }
-
-  int available() { return static_cast<int>(received_.size()); }
-
-  void flush() {}
-
-  void inject(const std::vector<uint8_t>& bytes) {
-    received_.insert(received_.end(), bytes.begin(), bytes.end());
-  }
-
-  std::vector<uint8_t> takeTransmitted() {
-    std::vector<uint8_t> bytes = transmitted_;
-    transmitted_.clear();
-    return bytes;
-  }
-
- private:
-  std::deque<uint8_t> received_;
-  std::vector<uint8_t> transmitted_;
+struct PinWriteEvent {
+  uint32_t time_us;
+  int pin;
+  int value;
 };
 
-class FakeGpio {
+class TestRuntime {
  public:
-  FakeGpio() : now_us_(0), level_(0) {}
+  static void reset();
+  static uint32_t now();
+  static uint32_t nowAndAdvance();
+  static void advance(uint32_t duration_us);
+  static void queueRandom(long value);
+  static long consumeRandom(long upper_bound);
+  static void recordSeed(unsigned long seed);
+  static unsigned long lastSeed();
+  static void writePin(int pin, int value);
+  static int readPin(int pin);
+  static const std::vector<PinWriteEvent>& pinHistory();
+  static void clearPinHistory();
+  static void scheduleAt(uint32_t time_us, const std::function<void()>& action);
+  static void runScheduled();
 
-  int digitalRead(int) { return level_; }
+ private:
+  struct ScheduledAction {
+    uint32_t time_us;
+    std::function<void()> action;
+  };
 
-  void digitalWrite(int, int value) { level_ = value; }
+  static uint32_t now_us_;
+  static unsigned long last_seed_;
+  static std::map<int, int> pin_levels_;
+  static std::vector<PinWriteEvent> pin_history_;
+  static std::deque<long> random_values_;
+  static std::vector<ScheduledAction> scheduled_actions_;
+};
+
+class TestGpio {
+ public:
+  int digitalRead(int pin) { return TestRuntime::readPin(pin); }
+
+  void digitalWrite(int pin, int value) { TestRuntime::writePin(pin, value); }
 
   int high() const { return 1; }
 
   int low() const { return 0; }
 
-  uint32_t micros() const {
-    ++now_us_;
-    return now_us_;
-  }
+  uint32_t micros() const { return TestRuntime::nowAndAdvance(); }
 
-  void delayMicroseconds(uint32_t duration_us) const { now_us_ += duration_us; }
+  void delayMicroseconds(uint32_t duration_us) const { TestRuntime::advance(duration_us); }
 
-  void randomSeed(unsigned long seed) const { now_us_ ^= static_cast<uint32_t>(seed); }
+  void randomSeed(unsigned long seed) const { TestRuntime::recordSeed(seed); }
 
-  long random(long) const { return 0; }
-
- private:
-  mutable uint32_t now_us_;
-  int level_;
+  long random(long upper_bound) const { return TestRuntime::consumeRandom(upper_bound); }
 };
 
-typedef PanBusT<115200, FakeSerial, FakeGpio, uint8_t, 128, uint16_t> TestPanBusT;
+class TestFaultInjector {
+ public:
+  struct ByteFlip {
+    size_t index;
+    uint8_t mask;
+  };
 
-inline void transfer_serial_bytes(FakeSerial& from, FakeSerial& to) {
-  to.inject(from.takeTransmitted());
-}
+  void reset();
+  void limitWriteResult(size_t written_size);
+  void truncateDelivery(size_t delivered_size);
+  void dropByte(size_t index);
+  void duplicateByte(size_t index);
+  void flipByte(size_t index, uint8_t mask);
+  std::vector<uint8_t> transform(const uint8_t* buffer, size_t size) const;
+  size_t reportedWriteSize(size_t requested_size) const;
+
+ private:
+  size_t reported_write_size_ = std::numeric_limits<size_t>::max();
+  size_t truncated_delivery_size_ = std::numeric_limits<size_t>::max();
+  std::vector<size_t> dropped_indices_;
+  std::vector<size_t> duplicated_indices_;
+  std::vector<ByteFlip> flipped_bytes_;
+};
+
+class SimulatedBusSerial;
+
+struct BusTransmission {
+  size_t sender_index;
+  uint32_t time_us;
+  std::vector<uint8_t> bytes;
+};
+
+class SimulatedBus {
+ public:
+  explicit SimulatedBus(TestFaultInjector* fault_injector = NULL)
+      : fault_injector_(fault_injector) {}
+
+  size_t attach(SimulatedBusSerial* endpoint);
+  size_t transmit(size_t sender_index, int driver_enable_pin, const uint8_t* buffer, size_t size);
+  void injectExternal(const std::vector<uint8_t>& bytes);
+  void clearTransmissions();
+  const std::vector<BusTransmission>& transmissions() const;
+
+ private:
+  std::vector<SimulatedBusSerial*> endpoints_;
+  std::vector<BusTransmission> transmissions_;
+  TestFaultInjector* fault_injector_;
+};
+
+class SimulatedBusSerial {
+ public:
+  SimulatedBusSerial(SimulatedBus& bus, int driver_enable_pin);
+
+  size_t write(const uint8_t* buffer, size_t size);
+  size_t readBytes(uint8_t* buffer, size_t length);
+  int available();
+  void flush();
+  void inject(const std::vector<uint8_t>& bytes);
+  size_t endpointIndex() const;
+  int driverEnablePin() const;
+
+ private:
+  friend class SimulatedBus;
+
+  SimulatedBus* bus_;
+  size_t endpoint_index_;
+  int driver_enable_pin_;
+  std::deque<uint8_t> received_;
+};
+
+typedef PanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t> TestPanBusT;
+
+struct TestNode {
+  SimulatedBusSerial serial;
+  TestPanBusT bus;
+
+  TestNode(SimulatedBus& shared_bus, uint8_t node_id, int driver_enable_pin)
+      : serial(shared_bus, driver_enable_pin),
+        bus(node_id, serial, driver_enable_pin) {}
+};
+
+class TwoNodeFixture {
+ public:
+  TwoNodeFixture(uint8_t first_id = 1,
+                 uint8_t second_id = 2,
+                 int first_driver_enable_pin = 7,
+                 int second_driver_enable_pin = 8)
+      : bus(&faults),
+        first(bus, first_id, first_driver_enable_pin),
+        second(bus, second_id, second_driver_enable_pin) {
+    reset();
+  }
+
+  void reset();
+  void advance(uint32_t duration_us);
+
+  TestFaultInjector faults;
+  SimulatedBus bus;
+  TestNode first;
+  TestNode second;
+};
 
 void run_panbus_transport_tests();

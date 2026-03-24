@@ -1,0 +1,252 @@
+#include "panbus_test_support.h"
+
+#include <algorithm>
+
+uint32_t TestRuntime::now_us_ = 0;
+unsigned long TestRuntime::last_seed_ = 0;
+std::map<int, int> TestRuntime::pin_levels_;
+std::vector<PinWriteEvent> TestRuntime::pin_history_;
+std::deque<long> TestRuntime::random_values_;
+std::vector<TestRuntime::ScheduledAction> TestRuntime::scheduled_actions_;
+
+void TestRuntime::reset() {
+  now_us_ = 0;
+  last_seed_ = 0;
+  pin_levels_.clear();
+  pin_history_.clear();
+  random_values_.clear();
+  scheduled_actions_.clear();
+}
+
+uint32_t TestRuntime::now() { return now_us_; }
+
+uint32_t TestRuntime::nowAndAdvance() {
+  const uint32_t current = now_us_;
+  advance(1);
+  return current;
+}
+
+void TestRuntime::advance(uint32_t duration_us) {
+  now_us_ += duration_us;
+  runScheduled();
+}
+
+void TestRuntime::queueRandom(long value) { random_values_.push_back(value); }
+
+long TestRuntime::consumeRandom(long upper_bound) {
+  if (upper_bound <= 0) {
+    return 0;
+  }
+
+  if (random_values_.empty()) {
+    return 0;
+  }
+
+  long value = random_values_.front();
+  random_values_.pop_front();
+  if (value < 0) {
+    value = 0;
+  }
+  if (value >= upper_bound) {
+    value = upper_bound - 1;
+  }
+  return value;
+}
+
+void TestRuntime::recordSeed(unsigned long seed) { last_seed_ = seed; }
+
+unsigned long TestRuntime::lastSeed() { return last_seed_; }
+
+void TestRuntime::writePin(int pin, int value) {
+  pin_levels_[pin] = value;
+  pin_history_.push_back(PinWriteEvent{now_us_, pin, value});
+}
+
+int TestRuntime::readPin(int pin) {
+  std::map<int, int>::const_iterator iterator = pin_levels_.find(pin);
+  if (iterator == pin_levels_.end()) {
+    return 0;
+  }
+  return iterator->second;
+}
+
+const std::vector<PinWriteEvent>& TestRuntime::pinHistory() { return pin_history_; }
+
+void TestRuntime::clearPinHistory() { pin_history_.clear(); }
+
+void TestRuntime::scheduleAt(uint32_t time_us, const std::function<void()>& action) {
+  scheduled_actions_.push_back(ScheduledAction{time_us, action});
+}
+
+void TestRuntime::runScheduled() {
+  for (;;) {
+    bool ran_action = false;
+    for (std::vector<ScheduledAction>::iterator iterator = scheduled_actions_.begin();
+         iterator != scheduled_actions_.end();
+         ++iterator) {
+      if (iterator->time_us <= now_us_) {
+        std::function<void()> action = iterator->action;
+        scheduled_actions_.erase(iterator);
+        action();
+        ran_action = true;
+        break;
+      }
+    }
+
+    if (!ran_action) {
+      break;
+    }
+  }
+}
+
+void TestFaultInjector::reset() {
+  reported_write_size_ = std::numeric_limits<size_t>::max();
+  truncated_delivery_size_ = std::numeric_limits<size_t>::max();
+  dropped_indices_.clear();
+  duplicated_indices_.clear();
+  flipped_bytes_.clear();
+}
+
+void TestFaultInjector::limitWriteResult(size_t written_size) {
+  reported_write_size_ = written_size;
+}
+
+void TestFaultInjector::truncateDelivery(size_t delivered_size) {
+  truncated_delivery_size_ = delivered_size;
+}
+
+void TestFaultInjector::dropByte(size_t index) { dropped_indices_.push_back(index); }
+
+void TestFaultInjector::duplicateByte(size_t index) { duplicated_indices_.push_back(index); }
+
+void TestFaultInjector::flipByte(size_t index, uint8_t mask) {
+  flipped_bytes_.push_back(ByteFlip{index, mask});
+}
+
+std::vector<uint8_t> TestFaultInjector::transform(const uint8_t* buffer, size_t size) const {
+  const size_t bounded_size =
+      size < truncated_delivery_size_ ? size : truncated_delivery_size_;
+  std::vector<uint8_t> result;
+  result.reserve(bounded_size * 2U);
+
+  for (size_t index = 0; index < bounded_size; ++index) {
+    bool drop_byte = false;
+    for (size_t drop_index = 0; drop_index < dropped_indices_.size(); ++drop_index) {
+      if (dropped_indices_[drop_index] == index) {
+        drop_byte = true;
+        break;
+      }
+    }
+    if (drop_byte) {
+      continue;
+    }
+
+    uint8_t value = buffer[index];
+    for (size_t flip_index = 0; flip_index < flipped_bytes_.size(); ++flip_index) {
+      if (flipped_bytes_[flip_index].index == index) {
+        value ^= flipped_bytes_[flip_index].mask;
+      }
+    }
+
+    result.push_back(value);
+
+    for (size_t duplicate_index = 0; duplicate_index < duplicated_indices_.size(); ++duplicate_index) {
+      if (duplicated_indices_[duplicate_index] == index) {
+        result.push_back(value);
+      }
+    }
+  }
+
+  return result;
+}
+
+size_t TestFaultInjector::reportedWriteSize(size_t requested_size) const {
+  return reported_write_size_ < requested_size ? reported_write_size_ : requested_size;
+}
+
+size_t SimulatedBus::attach(SimulatedBusSerial* endpoint) {
+  endpoints_.push_back(endpoint);
+  return endpoints_.size() - 1U;
+}
+
+size_t SimulatedBus::transmit(size_t sender_index,
+                              int driver_enable_pin,
+                              const uint8_t* buffer,
+                              size_t size) {
+  if (TestRuntime::readPin(driver_enable_pin) != 1) {
+    return 0;
+  }
+
+  std::vector<uint8_t> delivered_bytes;
+  if (fault_injector_ != NULL) {
+    delivered_bytes = fault_injector_->transform(buffer, size);
+  } else {
+    delivered_bytes.assign(buffer, buffer + size);
+  }
+
+  transmissions_.push_back(BusTransmission{sender_index, TestRuntime::now(), delivered_bytes});
+
+  for (size_t index = 0; index < endpoints_.size(); ++index) {
+    if (index == sender_index) {
+      continue;
+    }
+    endpoints_[index]->inject(delivered_bytes);
+  }
+
+  if (fault_injector_ != NULL) {
+    return fault_injector_->reportedWriteSize(size);
+  }
+
+  return size;
+}
+
+void SimulatedBus::injectExternal(const std::vector<uint8_t>& bytes) {
+  transmissions_.push_back(BusTransmission{static_cast<size_t>(-1), TestRuntime::now(), bytes});
+  for (size_t index = 0; index < endpoints_.size(); ++index) {
+    endpoints_[index]->inject(bytes);
+  }
+}
+
+void SimulatedBus::clearTransmissions() { transmissions_.clear(); }
+
+const std::vector<BusTransmission>& SimulatedBus::transmissions() const {
+  return transmissions_;
+}
+
+SimulatedBusSerial::SimulatedBusSerial(SimulatedBus& bus, int driver_enable_pin)
+    : bus_(&bus),
+      endpoint_index_(bus.attach(this)),
+      driver_enable_pin_(driver_enable_pin) {}
+
+size_t SimulatedBusSerial::write(const uint8_t* buffer, size_t size) {
+  return bus_->transmit(endpoint_index_, driver_enable_pin_, buffer, size);
+}
+
+size_t SimulatedBusSerial::readBytes(uint8_t* buffer, size_t length) {
+  size_t count = 0;
+  while (count < length && !received_.empty()) {
+    buffer[count++] = received_.front();
+    received_.pop_front();
+  }
+  return count;
+}
+
+int SimulatedBusSerial::available() { return static_cast<int>(received_.size()); }
+
+void SimulatedBusSerial::flush() {}
+
+void SimulatedBusSerial::inject(const std::vector<uint8_t>& bytes) {
+  received_.insert(received_.end(), bytes.begin(), bytes.end());
+}
+
+size_t SimulatedBusSerial::endpointIndex() const { return endpoint_index_; }
+
+int SimulatedBusSerial::driverEnablePin() const { return driver_enable_pin_; }
+
+void TwoNodeFixture::reset() {
+  faults.reset();
+  TestRuntime::reset();
+  bus.clearTransmissions();
+}
+
+void TwoNodeFixture::advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }

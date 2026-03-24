@@ -19,10 +19,10 @@ typedef BufferdPanBusT<TestPanBusT, CountingMutex, 4U, 4U> GuardedBufferdPanBusT
 
 void test_buffered_send_delivers_payload(void) {
   TwoNodeFixture fixture;
-  PanBusNoOpMutex first_mutex;
-  PanBusNoOpMutex second_mutex;
-  TestBufferdPanBusT first(fixture.first.bus, first_mutex);
-  TestBufferdPanBusT second(fixture.second.bus, second_mutex);
+  TestBufferdPanBusT first(
+      fixture.first.bus.nodeId(), fixture.first.serial, fixture.first.serial.driverEnablePin());
+  TestBufferdPanBusT second(
+      fixture.second.bus.nodeId(), fixture.second.serial, fixture.second.serial.driverEnablePin());
   static const uint8_t payload[] = {'q', 'u', 'e', 'u', 'e'};
   TestBufferdPanBusT::ReadResult result;
   uint8_t output[TestBufferdPanBusT::MaxPayloadSize] = {};
@@ -38,10 +38,10 @@ void test_buffered_send_delivers_payload(void) {
 
 void test_buffered_receive_queues_multiple_frames(void) {
   TwoNodeFixture fixture;
-  PanBusNoOpMutex first_mutex;
-  PanBusNoOpMutex second_mutex;
-  TestBufferdPanBusT first(fixture.first.bus, first_mutex);
-  TestBufferdPanBusT second(fixture.second.bus, second_mutex);
+  TestBufferdPanBusT first(
+      fixture.first.bus.nodeId(), fixture.first.serial, fixture.first.serial.driverEnablePin());
+  TestBufferdPanBusT second(
+      fixture.second.bus.nodeId(), fixture.second.serial, fixture.second.serial.driverEnablePin());
   static const uint8_t first_payload[] = {'o', 'n', 'e'};
   static const uint8_t second_payload[] = {'t', 'w', 'o'};
   TestBufferdPanBusT::ReadResult result;
@@ -67,10 +67,10 @@ void test_buffered_receive_queues_multiple_frames(void) {
 
 void test_send_stays_buffered_when_bus_is_busy(void) {
   TwoNodeFixture fixture;
-  PanBusNoOpMutex first_mutex;
-  PanBusNoOpMutex second_mutex;
-  TestBufferdPanBusT first(fixture.first.bus, first_mutex);
-  TestBufferdPanBusT second(fixture.second.bus, second_mutex);
+  TestBufferdPanBusT first(
+      fixture.first.bus.nodeId(), fixture.first.serial, fixture.first.serial.driverEnablePin());
+  TestBufferdPanBusT second(
+      fixture.second.bus.nodeId(), fixture.second.serial, fixture.second.serial.driverEnablePin());
   static const uint8_t payload[] = {'w', 'a', 'i', 't'};
   TestBufferdPanBusT::ReadResult result;
   uint8_t output[TestBufferdPanBusT::MaxPayloadSize] = {};
@@ -99,23 +99,23 @@ void test_send_stays_buffered_when_bus_is_busy(void) {
 
 void test_guard_is_used_for_buffer_access(void) {
   TwoNodeFixture fixture;
-  CountingMutex first_mutex;
-  CountingMutex second_mutex;
-  GuardedBufferdPanBusT first(fixture.first.bus, first_mutex);
-  GuardedBufferdPanBusT second(fixture.second.bus, second_mutex);
+  GuardedBufferdPanBusT first(
+      fixture.first.bus.nodeId(), fixture.first.serial, fixture.first.serial.driverEnablePin());
+  GuardedBufferdPanBusT second(
+      fixture.second.bus.nodeId(), fixture.second.serial, fixture.second.serial.driverEnablePin());
   static const uint8_t payload[] = {'l', 'o', 'c', 'k'};
   GuardedBufferdPanBusT::ReadResult result;
   uint8_t output[GuardedBufferdPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(first.send(2, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(first_mutex.lock_count > 0);
-  TEST_ASSERT_EQUAL_INT(first_mutex.lock_count, first_mutex.unlock_count);
+  TEST_ASSERT_TRUE(first.mutex().lock_count > 0);
+  TEST_ASSERT_EQUAL_INT(first.mutex().lock_count, first.mutex().unlock_count);
 
   second.poll();
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(payload)), second.available());
   TEST_ASSERT_TRUE(second.receive(result, output));
-  TEST_ASSERT_TRUE(second_mutex.lock_count > 0);
-  TEST_ASSERT_EQUAL_INT(second_mutex.lock_count, second_mutex.unlock_count);
+  TEST_ASSERT_TRUE(second.mutex().lock_count > 0);
+  TEST_ASSERT_EQUAL_INT(second.mutex().lock_count, second.mutex().unlock_count);
 }
 
 }  // namespace

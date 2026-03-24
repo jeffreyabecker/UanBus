@@ -23,4 +23,4 @@ struct ArduinoGpio
     long random(long upper_bound) const { return ::random(upper_bound); }
 };
 
-typedef PanBusT<2500000, HardwareSerial, ArduinoGpio, uint8_t, 2048, uint16_t> PanBus;
+typedef PanBusT<2500000, HardwareSerial, ArduinoGpio, uint8_t, 512, uint16_t> PanBus;

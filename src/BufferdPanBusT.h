@@ -23,14 +23,17 @@ public:
     static_assert(SendBufferCapacity != 0U, "SendBufferCapacity must be greater than zero.");
     static_assert(ReceiveBufferCapacity != 0U,
                   "ReceiveBufferCapacity must be greater than zero.");
+        static_assert(std::is_default_constructible<TMutex>::value,
+                                    "TMutex must be default constructible.");
 
     static constexpr size_t MaxPayloadSize = TPanBus::MaxPayloadSize;
     static constexpr Identifier BroadcastId = TPanBus::BroadcastId;
     static constexpr uint8_t DefaultFlags = 0U;
 
-    BufferdPanBusT(TPanBus &bus, TMutex &mutex)
-        : bus_(bus),
-          mutex_(mutex),
+        template <typename... TBusArgs>
+        explicit BufferdPanBusT(TBusArgs &&... bus_args)
+                : bus_(std::forward<TBusArgs>(bus_args)...),
+                    mutex_(),
           send_head_(0),
           send_tail_(0),
           send_count_(0),
@@ -43,6 +46,14 @@ public:
     void setNodeId(Identifier node_id) { bus_.setNodeId(node_id); }
 
     Identifier nodeId() const { return bus_.nodeId(); }
+
+    TPanBus &bus() { return bus_; }
+
+    const TPanBus &bus() const { return bus_; }
+
+    TMutex &mutex() { return mutex_; }
+
+    const TMutex &mutex() const { return mutex_; }
 
     void poll()
     {
@@ -222,8 +233,8 @@ private:
         }
     }
 
-    TPanBus &bus_;
-    TMutex &mutex_;
+    TPanBus bus_;
+    TMutex mutex_;
     SendFrame send_buffer_[SendBufferCapacity];
     ReceiveFrame receive_buffer_[ReceiveBufferCapacity];
     size_t send_head_;

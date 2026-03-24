@@ -206,6 +206,76 @@ size_t SimulatedBus::attach(SimulatedBusSerial* endpoint) {
   return endpoints_.size() - 1U;
 }
 
+void SimulatedBus::expireActiveTransmissions() {
+  const uint32_t now_us = TestRuntime::now();
+
+  for (std::vector<ActiveTransmission>::iterator iterator = active_transmissions_.begin();
+       iterator != active_transmissions_.end();) {
+    if (iterator->end_time_us <= now_us) {
+      iterator = active_transmissions_.erase(iterator);
+      continue;
+    }
+    ++iterator;
+  }
+}
+
+void SimulatedBus::injectToListeners(const std::vector<uint8_t>& bytes, size_t sender_index) {
+  for (size_t index = 0; index < endpoints_.size(); ++index) {
+    if (index == sender_index) {
+      continue;
+    }
+    if (TestRuntime::readPin(endpoints_[index]->driverEnablePin()) == 1) {
+      continue;
+    }
+    endpoints_[index]->inject(bytes);
+  }
+}
+
+void SimulatedBus::trimActiveBytesFromListeners(const ActiveTransmission& transmission) {
+  for (size_t index = 0; index < endpoints_.size(); ++index) {
+    if (index == transmission.sender_index) {
+      continue;
+    }
+    endpoints_[index]->trimReceivedSuffix(transmission.bytes.size());
+  }
+}
+
+std::vector<uint8_t> SimulatedBus::buildCollisionBytes(const std::vector<uint8_t>& first,
+                                                       const std::vector<uint8_t>& second) {
+  const size_t overlap_size = first.size() < second.size() ? first.size() : second.size();
+  const size_t collision_size = first.size() > second.size() ? first.size() : second.size();
+  std::vector<uint8_t> result;
+  result.reserve(collision_size);
+
+  if (collision_size == 0) {
+    return result;
+  }
+
+  for (size_t index = 0; index < overlap_size; ++index) {
+    uint8_t collided_value = static_cast<uint8_t>(first[index] ^ second[index] ^ static_cast<uint8_t>(0x5AU + (index & 0x1FU)));
+    if (index == 0 || collided_value == 0x7EU) {
+      collided_value ^= 0x01U;
+    }
+    result.push_back(collided_value);
+  }
+
+  if (first.size() > overlap_size) {
+    result.insert(result.end(), first.begin() + static_cast<long>(overlap_size), first.end());
+  } else if (second.size() > overlap_size) {
+    result.insert(result.end(), second.begin() + static_cast<long>(overlap_size), second.end());
+  }
+
+  return result;
+}
+
+uint32_t SimulatedBus::transmissionDurationUs(size_t size) {
+  if (size == 0) {
+    return 0;
+  }
+
+  return 1U;
+}
+
 size_t SimulatedBus::transmit(size_t sender_index,
                               int driver_enable_pin,
                               const uint8_t* buffer,
@@ -221,14 +291,50 @@ size_t SimulatedBus::transmit(size_t sender_index,
     delivered_bytes.assign(buffer, buffer + size);
   }
 
-  transmissions_.push_back(BusTransmission{sender_index, TestRuntime::now(), delivered_bytes});
+  expireActiveTransmissions();
 
-  for (size_t index = 0; index < endpoints_.size(); ++index) {
-    if (index == sender_index) {
+  const uint32_t now_us = TestRuntime::now();
+  std::vector<size_t> overlapping_indices;
+  for (size_t index = 0; index < active_transmissions_.size(); ++index) {
+    if (active_transmissions_[index].sender_index == sender_index) {
       continue;
     }
-    endpoints_[index]->inject(delivered_bytes);
+    if (active_transmissions_[index].end_time_us > now_us) {
+      overlapping_indices.push_back(index);
+    }
   }
+
+  if (!overlapping_indices.empty()) {
+    std::vector<uint8_t> collision_bytes = delivered_bytes;
+
+    for (size_t overlap_index = 0; overlap_index < overlapping_indices.size(); ++overlap_index) {
+      const ActiveTransmission& overlapping = active_transmissions_[overlapping_indices[overlap_index]];
+      trimActiveBytesFromListeners(overlapping);
+      collision_bytes = buildCollisionBytes(collision_bytes, overlapping.bytes);
+    }
+
+    for (size_t overlap_index = overlapping_indices.size(); overlap_index > 0; --overlap_index) {
+      active_transmissions_.erase(active_transmissions_.begin() + static_cast<long>(overlapping_indices[overlap_index - 1U]));
+    }
+
+    transmissions_.push_back(BusTransmission{sender_index, now_us, collision_bytes, true});
+    injectToListeners(collision_bytes, static_cast<size_t>(-1));
+    active_transmissions_.push_back(ActiveTransmission{static_cast<size_t>(-1),
+                                                       now_us + transmissionDurationUs(collision_bytes.size()),
+                                                       collision_bytes});
+
+    if (fault_injector_ != NULL) {
+      return fault_injector_->reportedWriteSize(size);
+    }
+
+    return size;
+  }
+
+  transmissions_.push_back(BusTransmission{sender_index, now_us, delivered_bytes, false});
+  injectToListeners(delivered_bytes, sender_index);
+  active_transmissions_.push_back(ActiveTransmission{sender_index,
+                                                     now_us + transmissionDurationUs(delivered_bytes.size()),
+                                                     delivered_bytes});
 
   if (fault_injector_ != NULL) {
     return fault_injector_->reportedWriteSize(size);
@@ -238,13 +344,16 @@ size_t SimulatedBus::transmit(size_t sender_index,
 }
 
 void SimulatedBus::injectExternal(const std::vector<uint8_t>& bytes) {
-  transmissions_.push_back(BusTransmission{static_cast<size_t>(-1), TestRuntime::now(), bytes});
+  transmissions_.push_back(BusTransmission{static_cast<size_t>(-1), TestRuntime::now(), bytes, false});
   for (size_t index = 0; index < endpoints_.size(); ++index) {
     endpoints_[index]->inject(bytes);
   }
 }
 
-void SimulatedBus::clearTransmissions() { transmissions_.clear(); }
+void SimulatedBus::clearTransmissions() {
+  transmissions_.clear();
+  active_transmissions_.clear();
+}
 
 const std::vector<BusTransmission>& SimulatedBus::transmissions() const {
   return transmissions_;
@@ -276,6 +385,13 @@ void SimulatedBusSerial::inject(const std::vector<uint8_t>& bytes) {
   received_.insert(received_.end(), bytes.begin(), bytes.end());
 }
 
+void SimulatedBusSerial::trimReceivedSuffix(size_t size) {
+  while (size != 0 && !received_.empty()) {
+    received_.pop_back();
+    --size;
+  }
+}
+
 size_t SimulatedBusSerial::endpointIndex() const { return endpoint_index_; }
 
 int SimulatedBusSerial::driverEnablePin() const { return driver_enable_pin_; }
@@ -287,6 +403,22 @@ void TwoNodeFixture::reset() {
 }
 
 void TwoNodeFixture::advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }
+
+void ThreeNodeFixture::reset() {
+  faults.reset();
+  TestRuntime::reset();
+  bus.clearTransmissions();
+}
+
+void ThreeNodeFixture::advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }
+
+void FourNodeFixture::reset() {
+  faults.reset();
+  TestRuntime::reset();
+  bus.clearTransmissions();
+}
+
+void FourNodeFixture::advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }
 
 std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec) {
   const size_t header_size = 1U + 1U + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(uint16_t);

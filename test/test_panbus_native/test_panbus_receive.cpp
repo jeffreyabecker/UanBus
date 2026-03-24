@@ -100,6 +100,44 @@ void test_poll_only_receive_progression_handles_bytewise_arrival(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
 }
 
+void test_multiple_frames_in_one_serial_drain_are_received_one_by_one(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec first_frame;
+  TestFrameSpec second_frame;
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  std::vector<uint8_t> encoded;
+
+  first_frame.source = 9;
+  first_frame.destination = 2;
+  first_frame.payload.assign({'o', 'n', 'e'});
+  first_frame.declared_length = static_cast<uint16_t>(first_frame.payload.size());
+
+  second_frame.source = 9;
+  second_frame.destination = 2;
+  second_frame.payload.assign({'t', 'w', 'o'});
+  second_frame.declared_length = static_cast<uint16_t>(second_frame.payload.size());
+
+  encoded = buildEncodedFrame(first_frame);
+  {
+    const std::vector<uint8_t> second_encoded = buildEncodedFrame(second_frame);
+    encoded.insert(encoded.end(), second_encoded.begin(), second_encoded.end());
+  }
+
+  fixture.bus.injectExternal(encoded);
+
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(first_frame.payload.size()), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(first_frame.payload.size(), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(first_frame.payload.data(), output, first_frame.payload.size());
+
+  memset(output, 0, sizeof(output));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(second_frame.payload.size()), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(second_frame.payload.size(), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_frame.payload.data(), output, second_frame.payload.size());
+}
+
 }  // namespace
 
 void run_panbus_receive_tests() {
@@ -108,4 +146,5 @@ void run_panbus_receive_tests() {
   RUN_TEST(test_escaped_payload_bytes_round_trip);
   RUN_TEST(test_receive_recovers_after_timeout_from_truncated_frame);
   RUN_TEST(test_poll_only_receive_progression_handles_bytewise_arrival);
+  RUN_TEST(test_multiple_frames_in_one_serial_drain_are_received_one_by_one);
 }

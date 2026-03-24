@@ -6,6 +6,23 @@
 
 namespace {
 
+bool bytesEqual(const uint8_t* left, const uint8_t* right, size_t size) {
+  for (size_t index = 0; index < size; ++index) {
+    if (left[index] != right[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::vector<uint8_t> readAllSerialBytes(SimulatedBusSerial& serial) {
+  std::vector<uint8_t> bytes(static_cast<size_t>(serial.available()));
+  if (!bytes.empty()) {
+    TEST_ASSERT_EQUAL_UINT(bytes.size(), serial.readBytes(bytes.data(), bytes.size()));
+  }
+  return bytes;
+}
+
 std::vector<uint8_t> makeNoiseFrame() {
   TestFrameSpec frame;
   frame.source = 9;
@@ -120,6 +137,160 @@ void test_partial_write_failure_returns_false_and_releases_driver(void) {
   TEST_ASSERT_EQUAL_INT(0, TestRuntime::pinHistory().back().value);
 }
 
+void test_simultaneous_writes_corrupt_shared_bus_bytes(void) {
+  ThreeNodeFixture fixture;
+  static const uint8_t first_bytes[] = {0x7EU, 0x11U, 0x22U};
+  static const uint8_t second_bytes[] = {0x7EU, 0x99U, 0x88U, 0x77U, 0x66U};
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 1);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 1);
+
+  TEST_ASSERT_EQUAL_UINT(sizeof(first_bytes), fixture.first.serial.write(first_bytes, sizeof(first_bytes)));
+  TEST_ASSERT_EQUAL_UINT(sizeof(second_bytes), fixture.second.serial.write(second_bytes, sizeof(second_bytes)));
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 0);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 0);
+
+  const std::vector<uint8_t> received = readAllSerialBytes(fixture.third.serial);
+  TEST_ASSERT_EQUAL_UINT(2, fixture.bus.transmissions().size());
+  TEST_ASSERT_FALSE(fixture.bus.transmissions()[0].collided);
+  TEST_ASSERT_TRUE(fixture.bus.transmissions()[1].collided);
+  TEST_ASSERT_EQUAL_UINT(sizeof(second_bytes), received.size());
+  TEST_ASSERT_NOT_EQUAL(first_bytes[0], received[0]);
+  TEST_ASSERT_NOT_EQUAL(second_bytes[0], received[0]);
+  TEST_ASSERT_FALSE(bytesEqual(first_bytes, received.data(), received.size()));
+  TEST_ASSERT_FALSE(bytesEqual(second_bytes, received.data(), received.size()));
+  TEST_ASSERT_EQUAL_UINT8(second_bytes[3], received[3]);
+  TEST_ASSERT_EQUAL_UINT8(second_bytes[4], received[4]);
+}
+
+void test_collided_valid_frames_do_not_decode_into_a_packet(void) {
+  ThreeNodeFixture fixture;
+  TestFrameSpec first_frame;
+  TestFrameSpec second_frame;
+
+  first_frame.source = 1;
+  first_frame.destination = 3;
+  first_frame.payload.assign({'c', 'o', 'l'});
+  first_frame.declared_length = static_cast<uint16_t>(first_frame.payload.size());
+
+  second_frame.source = 2;
+  second_frame.destination = 3;
+  second_frame.payload.assign({'l', 'i', 'd', 'e'});
+  second_frame.declared_length = static_cast<uint16_t>(second_frame.payload.size());
+
+  const std::vector<uint8_t> first_wire = buildEncodedFrame(first_frame);
+  const std::vector<uint8_t> second_wire = buildEncodedFrame(second_frame);
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 1);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 1);
+
+  TEST_ASSERT_EQUAL_UINT(first_wire.size(), fixture.first.serial.write(first_wire.data(), first_wire.size()));
+  TEST_ASSERT_EQUAL_UINT(second_wire.size(), fixture.second.serial.write(second_wire.data(), second_wire.size()));
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 0);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 0);
+
+  fixture.third.bus.poll();
+  TEST_ASSERT_EQUAL_UINT(2, fixture.bus.transmissions().size());
+  TEST_ASSERT_TRUE(fixture.bus.transmissions()[1].collided);
+  TEST_ASSERT_EQUAL_INT(0, fixture.third.bus.available());
+}
+
+void test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time(void) {
+  ThreeNodeFixture fixture;
+  static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
+  static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  bool second_attempt_started = false;
+  bool second_send_result = false;
+
+  TestRuntime::queueRandom(0);
+  TestRuntime::queueRandom(0);
+  TestRuntime::scheduleAt(500U, [&fixture, &second_attempt_started, &second_send_result]() {
+    second_attempt_started = true;
+    second_send_result = fixture.second.bus.send(3, second_payload, sizeof(second_payload));
+  });
+
+  TEST_ASSERT_TRUE(fixture.first.bus.send(3, first_payload, sizeof(first_payload)));
+  TEST_ASSERT_TRUE(second_attempt_started);
+  TEST_ASSERT_TRUE(second_send_result);
+  TEST_ASSERT_EQUAL_UINT(2, fixture.bus.transmissions().size());
+  TEST_ASSERT_EQUAL_UINT(fixture.first.serial.endpointIndex(), fixture.bus.transmissions()[0].sender_index);
+  TEST_ASSERT_EQUAL_UINT(fixture.second.serial.endpointIndex(), fixture.bus.transmissions()[1].sender_index);
+  TEST_ASSERT_TRUE(fixture.bus.transmissions()[1].time_us > fixture.bus.transmissions()[0].time_us);
+
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(first_payload)), fixture.third.bus.available());
+  TEST_ASSERT_TRUE(fixture.third.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
+
+  memset(output, 0, sizeof(output));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(second_payload)), fixture.third.bus.available());
+  TEST_ASSERT_TRUE(fixture.third.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
+}
+
+void test_three_contending_senders_serialize_without_duplicate_delivery(void) {
+  FourNodeFixture fixture;
+  static const uint8_t first_payload[] = {'a', '1'};
+  static const uint8_t second_payload[] = {'b', '2'};
+  static const uint8_t third_payload[] = {'c', '3'};
+  bool second_send_result = false;
+  bool third_send_result = false;
+  TestFrameSpec first_frame;
+  TestFrameSpec second_frame;
+  TestFrameSpec third_frame;
+  std::vector<uint8_t> expected_wire_bytes;
+
+  TestRuntime::queueRandom(0);
+  TestRuntime::queueRandom(0);
+  TestRuntime::queueRandom(0);
+  TestRuntime::scheduleAt(500U, [&fixture, &second_send_result]() {
+    second_send_result = fixture.second.bus.send(1, second_payload, sizeof(second_payload));
+  });
+  TestRuntime::scheduleAt(1000U, [&fixture, &third_send_result]() {
+    third_send_result = fixture.third.bus.send(2, third_payload, sizeof(third_payload));
+  });
+
+  TEST_ASSERT_TRUE(fixture.first.bus.send(4, first_payload, sizeof(first_payload)));
+  TEST_ASSERT_TRUE(second_send_result);
+  TEST_ASSERT_TRUE(third_send_result);
+  TEST_ASSERT_EQUAL_UINT(3, fixture.bus.transmissions().size());
+  TEST_ASSERT_FALSE(fixture.bus.transmissions()[0].collided);
+  TEST_ASSERT_FALSE(fixture.bus.transmissions()[1].collided);
+  TEST_ASSERT_FALSE(fixture.bus.transmissions()[2].collided);
+
+  first_frame.source = 1;
+  first_frame.destination = 4;
+  first_frame.payload.assign(first_payload, first_payload + sizeof(first_payload));
+  first_frame.declared_length = static_cast<uint16_t>(first_frame.payload.size());
+
+  second_frame.source = 2;
+  second_frame.destination = 1;
+  second_frame.payload.assign(second_payload, second_payload + sizeof(second_payload));
+  second_frame.declared_length = static_cast<uint16_t>(second_frame.payload.size());
+
+  third_frame.source = 3;
+  third_frame.destination = 2;
+  third_frame.payload.assign(third_payload, third_payload + sizeof(third_payload));
+  third_frame.declared_length = static_cast<uint16_t>(third_frame.payload.size());
+
+  expected_wire_bytes = buildEncodedFrame(first_frame);
+  {
+    const std::vector<uint8_t> second_wire = buildEncodedFrame(second_frame);
+    const std::vector<uint8_t> third_wire = buildEncodedFrame(third_frame);
+    expected_wire_bytes.insert(expected_wire_bytes.end(), second_wire.begin(), second_wire.end());
+    expected_wire_bytes.insert(expected_wire_bytes.end(), third_wire.begin(), third_wire.end());
+  }
+
+  const std::vector<uint8_t> sniffed_wire_bytes = readAllSerialBytes(fixture.fourth.serial);
+  TEST_ASSERT_EQUAL_UINT(expected_wire_bytes.size(), sniffed_wire_bytes.size());
+  TEST_ASSERT_TRUE(bytesEqual(expected_wire_bytes.data(), sniffed_wire_bytes.data(), sniffed_wire_bytes.size()));
+}
+
 }  // namespace
 
 void run_panbus_channel_tests() {
@@ -129,4 +300,8 @@ void run_panbus_channel_tests() {
   RUN_TEST(test_backoff_growth_uses_expected_contention_windows);
   RUN_TEST(test_busy_receiver_during_backoff_prevents_immediate_transmit);
   RUN_TEST(test_partial_write_failure_returns_false_and_releases_driver);
+  RUN_TEST(test_simultaneous_writes_corrupt_shared_bus_bytes);
+  RUN_TEST(test_collided_valid_frames_do_not_decode_into_a_packet);
+  RUN_TEST(test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time);
+  RUN_TEST(test_three_contending_senders_serialize_without_duplicate_delivery);
 }

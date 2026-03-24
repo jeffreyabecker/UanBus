@@ -46,8 +46,9 @@ void test_pending_packet_blocks_next_valid_packet(void) {
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
-  TEST_ASSERT_TRUE(fixture.first.bus.send(2, second_payload, sizeof(second_payload)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(first_payload)), fixture.second.bus.available());
+
+  TEST_ASSERT_TRUE(fixture.first.bus.send(2, second_payload, sizeof(second_payload)));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());

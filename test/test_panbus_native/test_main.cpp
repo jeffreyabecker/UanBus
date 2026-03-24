@@ -15,5 +15,6 @@ int main(int, char**) {
   run_panbus_channel_tests();
   run_panbus_format_tests();
   run_panbus_guard_tests();
+  run_panbus_buffered_tests();
   return UNITY_END();
 }

@@ -105,6 +105,7 @@ struct BusTransmission {
   size_t sender_index;
   uint32_t time_us;
   std::vector<uint8_t> bytes;
+  bool collided;
 };
 
 struct TestFrameSpec {
@@ -135,8 +136,22 @@ class SimulatedBus {
   const std::vector<BusTransmission>& transmissions() const;
 
  private:
+  struct ActiveTransmission {
+    size_t sender_index;
+    uint32_t end_time_us;
+    std::vector<uint8_t> bytes;
+  };
+
+  void expireActiveTransmissions();
+  void injectToListeners(const std::vector<uint8_t>& bytes, size_t sender_index);
+  void trimActiveBytesFromListeners(const ActiveTransmission& transmission);
+  static std::vector<uint8_t> buildCollisionBytes(const std::vector<uint8_t>& first,
+                                                  const std::vector<uint8_t>& second);
+  static uint32_t transmissionDurationUs(size_t size);
+
   std::vector<SimulatedBusSerial*> endpoints_;
   std::vector<BusTransmission> transmissions_;
+  std::vector<ActiveTransmission> active_transmissions_;
   TestFaultInjector* fault_injector_;
 };
 
@@ -154,6 +169,7 @@ class SimulatedBusSerial {
 
  private:
   friend class SimulatedBus;
+  void trimReceivedSuffix(size_t size);
 
   SimulatedBus* bus_;
   size_t endpoint_index_;
@@ -194,6 +210,60 @@ class TwoNodeFixture {
   SimulatedBus bus;
   TestNode first;
   TestNode second;
+};
+
+class ThreeNodeFixture {
+ public:
+  ThreeNodeFixture(uint8_t first_id = 1,
+                   uint8_t second_id = 2,
+                   uint8_t third_id = 3,
+                   int first_driver_enable_pin = 7,
+                   int second_driver_enable_pin = 8,
+                   int third_driver_enable_pin = 9)
+      : bus(&faults),
+        first(bus, first_id, first_driver_enable_pin),
+        second(bus, second_id, second_driver_enable_pin),
+        third(bus, third_id, third_driver_enable_pin) {
+    reset();
+  }
+
+  void reset();
+  void advance(uint32_t duration_us);
+
+  TestFaultInjector faults;
+  SimulatedBus bus;
+  TestNode first;
+  TestNode second;
+  TestNode third;
+};
+
+class FourNodeFixture {
+ public:
+  FourNodeFixture(uint8_t first_id = 1,
+                  uint8_t second_id = 2,
+                  uint8_t third_id = 3,
+                  uint8_t fourth_id = 4,
+                  int first_driver_enable_pin = 7,
+                  int second_driver_enable_pin = 8,
+                  int third_driver_enable_pin = 9,
+                  int fourth_driver_enable_pin = 10)
+      : bus(&faults),
+        first(bus, first_id, first_driver_enable_pin),
+        second(bus, second_id, second_driver_enable_pin),
+        third(bus, third_id, third_driver_enable_pin),
+        fourth(bus, fourth_id, fourth_driver_enable_pin) {
+    reset();
+  }
+
+  void reset();
+  void advance(uint32_t duration_us);
+
+  TestFaultInjector faults;
+  SimulatedBus bus;
+  TestNode first;
+  TestNode second;
+  TestNode third;
+  TestNode fourth;
 };
 
 template <typename TIdentifier, typename TCrc>
@@ -294,3 +364,4 @@ void run_panbus_receive_tests();
 void run_panbus_channel_tests();
 void run_panbus_format_tests();
 void run_panbus_guard_tests();
+void run_panbus_buffered_tests();

@@ -234,8 +234,10 @@ public:
           driver_enable_pin_(driver_enable_pin),
           node_id_(node_id),
           packet_ready_(false),
+          pending_packet_ready_(false),
           receiving_(false),
           escaping_(false),
+          allow_secondary_packet_(false),
           raw_length_(0),
           expected_length_(0),
           last_rx_byte_us_(0),
@@ -296,6 +298,13 @@ public:
         }
 
         packet_ready_ = false;
+        if (pending_packet_ready_)
+        {
+            rx_packet_ = pending_packet_;
+            pending_packet_ready_ = false;
+            packet_ready_ = true;
+        }
+
         return true;
     }
 
@@ -377,6 +386,7 @@ private:
     size_t pumpReceive()
     {
         size_t bytes_read = 0;
+        allow_secondary_packet_ = !packet_ready_;
 
         while (serial_.available() > 0)
         {
@@ -390,6 +400,8 @@ private:
             last_bus_activity_us_ = gpio_.micros();
             handleReceivedByte(byte);
         }
+
+        allow_secondary_packet_ = false;
 
         return bytes_read;
     }
@@ -499,20 +511,29 @@ private:
             return;
         }
 
+        Packet *target_packet = &rx_packet_;
+        bool *target_ready = &packet_ready_;
+
         if (packet_ready_)
         {
-            return;
+            if (!allow_secondary_packet_ || pending_packet_ready_)
+            {
+                return;
+            }
+
+            target_packet = &pending_packet_;
+            target_ready = &pending_packet_ready_;
         }
 
-        rx_packet_.source = source;
-        rx_packet_.destination = destination;
-        rx_packet_.flags = rx_raw_buffer_[1];
-        rx_packet_.length = payload_length;
+        target_packet->source = source;
+        target_packet->destination = destination;
+        target_packet->flags = rx_raw_buffer_[1];
+        target_packet->length = payload_length;
         if (payload_length != 0)
         {
-            memcpy(rx_packet_.payload, &rx_raw_buffer_[payload_offset], payload_length);
+            memcpy(target_packet->payload, &rx_raw_buffer_[payload_offset], payload_length);
         }
-        packet_ready_ = true;
+        *target_ready = true;
     }
 
     bool waitForIdleWindow(uint32_t timeout_us)
@@ -793,8 +814,11 @@ private:
     TIdentifier node_id_;
     Packet rx_packet_;
     bool packet_ready_;
+    Packet pending_packet_;
+    bool pending_packet_ready_;
     bool receiving_;
     bool escaping_;
+    bool allow_secondary_packet_;
     size_t raw_length_;
     size_t expected_length_;
     uint32_t last_rx_byte_us_;

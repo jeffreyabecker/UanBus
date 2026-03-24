@@ -15,8 +15,10 @@ This backlog is focused on fully vetting `PanBusT`, with extra attention on coll
 - [x] Retry path: `send()` retries after a disrupted backoff and succeeds on a later attempt
 - [x] Retry exhaustion: `send()` returns failure after repeated channel interference exceeds the retry budget
 - [x] Deterministic backoff growth: contention window grows by attempt, clamps at `MaxBackoffSlots`, and uses scripted RNG values predictably
-- [ ] Two-node simultaneous transmit: true overlapping transmit attempts result in one node deferring and only one frame being accepted at a time
-- [ ] Multi-node contention: three or more nodes competing eventually serialize fairly without duplicate delivery
+- [x] Forced wire overlap: direct simultaneous writes corrupt the contended prefix of the shared bus bytes instead of yielding two clean frames, while any uncontended tail remains visible
+- [x] Collided valid frames: forced overlap of two valid encoded packets does not decode into a delivered packet
+- [x] Two-node simultaneous transmit: true overlapping transmit attempts result in one node deferring and only one frame being accepted at a time
+- [x] Multi-node contention: three or more nodes competing eventually serialize fairly without duplicate delivery
 - [x] Busy receiver during transmit: inbound traffic seen while backing off prevents immediate transmit
 - [x] Partial transmit failure: short serial write returns failure and driver-enable timing still unwinds correctly
 
@@ -44,7 +46,7 @@ This backlog is focused on fully vetting `PanBusT`, with extra attention on coll
 ## Receive State Machine
 
 - [x] Poll-only receive progression: partial byte arrival across multiple `poll()` calls still completes correctly without requiring a full serial drain in one pass
-- [ ] Multiple frames in one serial drain: receiver accepts the first frame, then the next after queue is cleared
+- [x] Multiple frames in one serial drain: receiver accepts the first frame, then the next after queue is cleared
 - [x] Timeout reset recovery: after an incomplete frame times out, the next valid frame is accepted cleanly
 - [x] Zero-length payload frame: valid empty payload is delivered correctly
 - [x] Maximum payload frame: `MaxPayloadSize` payload is transmitted and received correctly
@@ -79,7 +81,7 @@ The current fake serial pair is enough for basic point-to-point happy-path tests
 
 ## Recommended Order
 
-- [ ] Build the scriptable clock and RNG adapter first
-- [ ] Build the shared simulated bus second
-- [ ] Build the fault injector third
-- [ ] Then implement collision tests before expanding corruption permutations
+- [x] Build the scriptable clock and RNG adapter first
+- [x] Build the shared simulated bus second
+- [x] Build the fault injector third
+- [x] Then implement collision tests before expanding corruption permutations

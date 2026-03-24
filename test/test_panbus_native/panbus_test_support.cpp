@@ -231,19 +231,24 @@ void SimulatedBus::injectToListeners(const std::vector<uint8_t>& bytes, size_t s
   }
 }
 
-void SimulatedBus::trimActiveBytesFromListeners(const ActiveTransmission& transmission) {
+void SimulatedBus::trimActiveBytesFromListeners(const ActiveTransmission& transmission,
+                                                size_t remaining_size) {
   for (size_t index = 0; index < endpoints_.size(); ++index) {
     if (index == transmission.sender_index) {
       continue;
     }
-    endpoints_[index]->trimReceivedSuffix(transmission.bytes.size());
+    endpoints_[index]->trimReceivedSuffix(remaining_size);
   }
 }
 
 std::vector<uint8_t> SimulatedBus::buildCollisionBytes(const std::vector<uint8_t>& first,
-                                                       const std::vector<uint8_t>& second) {
-  const size_t overlap_size = first.size() < second.size() ? first.size() : second.size();
-  const size_t collision_size = first.size() > second.size() ? first.size() : second.size();
+                                                       size_t first_offset,
+                                                       const std::vector<uint8_t>& second,
+                                                       size_t second_offset) {
+  const size_t first_remaining = first_offset < first.size() ? first.size() - first_offset : 0U;
+  const size_t second_remaining = second_offset < second.size() ? second.size() - second_offset : 0U;
+  const size_t overlap_size = first_remaining < second_remaining ? first_remaining : second_remaining;
+  const size_t collision_size = first_remaining > second_remaining ? first_remaining : second_remaining;
   std::vector<uint8_t> result;
   result.reserve(collision_size);
 
@@ -252,28 +257,30 @@ std::vector<uint8_t> SimulatedBus::buildCollisionBytes(const std::vector<uint8_t
   }
 
   for (size_t index = 0; index < overlap_size; ++index) {
-    uint8_t collided_value = static_cast<uint8_t>(first[index] ^ second[index] ^ static_cast<uint8_t>(0x5AU + (index & 0x1FU)));
+    uint8_t collided_value = static_cast<uint8_t>(first[first_offset + index] ^
+                                                  second[second_offset + index] ^
+                                                  static_cast<uint8_t>(0x5AU + (index & 0x1FU)));
     if (index == 0 || collided_value == 0x7EU) {
       collided_value ^= 0x01U;
     }
     result.push_back(collided_value);
   }
 
-  if (first.size() > overlap_size) {
-    result.insert(result.end(), first.begin() + static_cast<long>(overlap_size), first.end());
-  } else if (second.size() > overlap_size) {
-    result.insert(result.end(), second.begin() + static_cast<long>(overlap_size), second.end());
+  if (first_remaining > overlap_size) {
+    result.insert(result.end(),
+                  first.begin() + static_cast<long>(first_offset + overlap_size),
+                  first.end());
+  } else if (second_remaining > overlap_size) {
+    result.insert(result.end(),
+                  second.begin() + static_cast<long>(second_offset + overlap_size),
+                  second.end());
   }
 
   return result;
 }
 
 uint32_t SimulatedBus::transmissionDurationUs(size_t size) {
-  if (size == 0) {
-    return 0;
-  }
-
-  return 1U;
+  return static_cast<uint32_t>(size);
 }
 
 size_t SimulatedBus::transmit(size_t sender_index,
@@ -309,8 +316,15 @@ size_t SimulatedBus::transmit(size_t sender_index,
 
     for (size_t overlap_index = 0; overlap_index < overlapping_indices.size(); ++overlap_index) {
       const ActiveTransmission& overlapping = active_transmissions_[overlapping_indices[overlap_index]];
-      trimActiveBytesFromListeners(overlapping);
-      collision_bytes = buildCollisionBytes(collision_bytes, overlapping.bytes);
+      const uint32_t elapsed_us = now_us > overlapping.start_time_us
+                                      ? now_us - overlapping.start_time_us
+                                      : 0U;
+      size_t visible_bytes = static_cast<size_t>(elapsed_us);
+      if (visible_bytes > overlapping.bytes.size()) {
+        visible_bytes = overlapping.bytes.size();
+      }
+      trimActiveBytesFromListeners(overlapping, overlapping.bytes.size() - visible_bytes);
+      collision_bytes = buildCollisionBytes(overlapping.bytes, visible_bytes, collision_bytes, 0U);
     }
 
     for (size_t overlap_index = overlapping_indices.size(); overlap_index > 0; --overlap_index) {
@@ -320,6 +334,7 @@ size_t SimulatedBus::transmit(size_t sender_index,
     transmissions_.push_back(BusTransmission{sender_index, now_us, collision_bytes, true});
     injectToListeners(collision_bytes, static_cast<size_t>(-1));
     active_transmissions_.push_back(ActiveTransmission{static_cast<size_t>(-1),
+                               now_us,
                                                        now_us + transmissionDurationUs(collision_bytes.size()),
                                                        collision_bytes});
 
@@ -333,6 +348,7 @@ size_t SimulatedBus::transmit(size_t sender_index,
   transmissions_.push_back(BusTransmission{sender_index, now_us, delivered_bytes, false});
   injectToListeners(delivered_bytes, sender_index);
   active_transmissions_.push_back(ActiveTransmission{sender_index,
+                                                     now_us,
                                                      now_us + transmissionDurationUs(delivered_bytes.size()),
                                                      delivered_bytes});
 

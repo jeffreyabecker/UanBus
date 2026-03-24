@@ -16,6 +16,7 @@ This backlog is focused on fully vetting `PanBusT`, with extra attention on coll
 - [x] Retry exhaustion: `send()` returns failure after repeated channel interference exceeds the retry budget
 - [x] Deterministic backoff growth: contention window grows by attempt, clamps at `MaxBackoffSlots`, and uses scripted RNG values predictably
 - [x] Forced wire overlap: direct simultaneous writes corrupt the contended prefix of the shared bus bytes instead of yielding two clean frames, while any uncontended tail remains visible
+- [x] Offset wire overlap: a later writer corrupts only the shared overlap while preserving already-sent prefix bytes and any uncontended tail
 - [x] Collided valid frames: forced overlap of two valid encoded packets does not decode into a delivered packet
 - [x] Two-node simultaneous transmit: true overlapping transmit attempts result in one node deferring and only one frame being accepted at a time
 - [x] Multi-node contention: three or more nodes competing eventually serialize fairly without duplicate delivery
@@ -47,6 +48,7 @@ This backlog is focused on fully vetting `PanBusT`, with extra attention on coll
 
 - [x] Poll-only receive progression: partial byte arrival across multiple `poll()` calls still completes correctly without requiring a full serial drain in one pass
 - [x] Multiple frames in one serial drain: receiver accepts the first frame, then the next after queue is cleared
+- [x] Delimiter recovery after collision: a corrupted overlapping frame does not block decoding of the next valid frame delimiter
 - [x] Timeout reset recovery: after an incomplete frame times out, the next valid frame is accepted cleanly
 - [x] Zero-length payload frame: valid empty payload is delivered correctly
 - [x] Maximum payload frame: `MaxPayloadSize` payload is transmitted and received correctly

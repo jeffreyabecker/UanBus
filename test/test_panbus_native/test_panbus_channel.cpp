@@ -164,6 +164,34 @@ void test_simultaneous_writes_corrupt_shared_bus_bytes(void) {
   TEST_ASSERT_EQUAL_UINT8(second_bytes[4], received[4]);
 }
 
+void test_staggered_writes_preserve_clean_prefix_and_tail_around_overlap(void) {
+  ThreeNodeFixture fixture;
+  static const uint8_t first_bytes[] = {0x7EU, 0x11U, 0x22U, 0x33U, 0x44U};
+  static const uint8_t second_bytes[] = {0x7EU, 0x99U};
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 1);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 1);
+
+  TEST_ASSERT_EQUAL_UINT(sizeof(first_bytes), fixture.first.serial.write(first_bytes, sizeof(first_bytes)));
+  fixture.advance(2U);
+  TEST_ASSERT_EQUAL_UINT(sizeof(second_bytes), fixture.second.serial.write(second_bytes, sizeof(second_bytes)));
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 0);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 0);
+
+  const std::vector<uint8_t> received = readAllSerialBytes(fixture.third.serial);
+  TEST_ASSERT_EQUAL_UINT(2, fixture.bus.transmissions().size());
+  TEST_ASSERT_TRUE(fixture.bus.transmissions()[1].collided);
+  TEST_ASSERT_EQUAL_UINT(sizeof(first_bytes), received.size());
+  TEST_ASSERT_EQUAL_UINT8(first_bytes[0], received[0]);
+  TEST_ASSERT_EQUAL_UINT8(first_bytes[1], received[1]);
+  TEST_ASSERT_NOT_EQUAL(first_bytes[2], received[2]);
+  TEST_ASSERT_NOT_EQUAL(second_bytes[0], received[2]);
+  TEST_ASSERT_NOT_EQUAL(first_bytes[3], received[3]);
+  TEST_ASSERT_NOT_EQUAL(second_bytes[1], received[3]);
+  TEST_ASSERT_EQUAL_UINT8(first_bytes[4], received[4]);
+}
+
 void test_collided_valid_frames_do_not_decode_into_a_packet(void) {
   ThreeNodeFixture fixture;
   TestFrameSpec first_frame;
@@ -195,6 +223,47 @@ void test_collided_valid_frames_do_not_decode_into_a_packet(void) {
   TEST_ASSERT_EQUAL_UINT(2, fixture.bus.transmissions().size());
   TEST_ASSERT_TRUE(fixture.bus.transmissions()[1].collided);
   TEST_ASSERT_EQUAL_INT(0, fixture.third.bus.available());
+}
+
+void test_next_valid_delimiter_recovers_after_offset_collision(void) {
+  ThreeNodeFixture fixture;
+  TestFrameSpec first_frame;
+  TestFrameSpec second_frame;
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  static const uint8_t recovery_payload[] = {'o', 'k'};
+
+  first_frame.source = 1;
+  first_frame.destination = 3;
+  first_frame.payload.assign({'b', 'a', 'd', '1'});
+  first_frame.declared_length = static_cast<uint16_t>(first_frame.payload.size());
+
+  second_frame.source = 2;
+  second_frame.destination = 3;
+  second_frame.payload.assign({'b', 'a', 'd', '2'});
+  second_frame.declared_length = static_cast<uint16_t>(second_frame.payload.size());
+
+  const std::vector<uint8_t> first_wire = buildEncodedFrame(first_frame);
+  const std::vector<uint8_t> second_wire = buildEncodedFrame(second_frame);
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 1);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 1);
+
+  TEST_ASSERT_EQUAL_UINT(first_wire.size(), fixture.first.serial.write(first_wire.data(), first_wire.size()));
+  fixture.advance(1U);
+  TEST_ASSERT_EQUAL_UINT(second_wire.size(), fixture.second.serial.write(second_wire.data(), second_wire.size()));
+
+  TestRuntime::writePin(fixture.first.serial.driverEnablePin(), 0);
+  TestRuntime::writePin(fixture.second.serial.driverEnablePin(), 0);
+
+  fixture.third.bus.poll();
+  TEST_ASSERT_EQUAL_INT(0, fixture.third.bus.available());
+
+  TEST_ASSERT_TRUE(fixture.first.bus.send(3, recovery_payload, sizeof(recovery_payload)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(recovery_payload)), fixture.third.bus.available());
+  TEST_ASSERT_TRUE(fixture.third.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(sizeof(recovery_payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(recovery_payload, output, sizeof(recovery_payload));
 }
 
 void test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time(void) {
@@ -301,7 +370,9 @@ void run_panbus_channel_tests() {
   RUN_TEST(test_busy_receiver_during_backoff_prevents_immediate_transmit);
   RUN_TEST(test_partial_write_failure_returns_false_and_releases_driver);
   RUN_TEST(test_simultaneous_writes_corrupt_shared_bus_bytes);
+  RUN_TEST(test_staggered_writes_preserve_clean_prefix_and_tail_around_overlap);
   RUN_TEST(test_collided_valid_frames_do_not_decode_into_a_packet);
+  RUN_TEST(test_next_valid_delimiter_recovers_after_offset_collision);
   RUN_TEST(test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time);
   RUN_TEST(test_three_contending_senders_serialize_without_duplicate_delivery);
 }

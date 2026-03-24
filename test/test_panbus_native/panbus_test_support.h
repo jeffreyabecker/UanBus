@@ -138,15 +138,18 @@ class SimulatedBus {
  private:
   struct ActiveTransmission {
     size_t sender_index;
+    uint32_t start_time_us;
     uint32_t end_time_us;
     std::vector<uint8_t> bytes;
   };
 
   void expireActiveTransmissions();
   void injectToListeners(const std::vector<uint8_t>& bytes, size_t sender_index);
-  void trimActiveBytesFromListeners(const ActiveTransmission& transmission);
+  void trimActiveBytesFromListeners(const ActiveTransmission& transmission, size_t remaining_size);
   static std::vector<uint8_t> buildCollisionBytes(const std::vector<uint8_t>& first,
-                                                  const std::vector<uint8_t>& second);
+                                                  size_t first_offset,
+                                                  const std::vector<uint8_t>& second,
+                                                  size_t second_offset);
   static uint32_t transmissionDurationUs(size_t size);
 
   std::vector<SimulatedBusSerial*> endpoints_;

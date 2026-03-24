@@ -1,81 +1,8 @@
 #include <unity.h>
 
-#include <deque>
-#include <stdint.h>
-#include <vector>
-
-#include "PanBusT.h"
+#include "panbus_test_support.h"
 
 namespace {
-
-class FakeSerial {
- public:
-  size_t write(const uint8_t* buffer, size_t size) {
-    transmitted.insert(transmitted.end(), buffer, buffer + size);
-    return size;
-  }
-
-  size_t readBytes(uint8_t* buffer, size_t length) {
-    size_t count = 0;
-    while (count < length && !received.empty()) {
-      buffer[count++] = received.front();
-      received.pop_front();
-    }
-    return count;
-  }
-
-  int available() { return static_cast<int>(received.size()); }
-
-  void flush() {}
-
-  void inject(const std::vector<uint8_t>& bytes) {
-    received.insert(received.end(), bytes.begin(), bytes.end());
-  }
-
-  std::vector<uint8_t> takeTransmitted() {
-    std::vector<uint8_t> bytes = transmitted;
-    transmitted.clear();
-    return bytes;
-  }
-
- private:
-  std::deque<uint8_t> received;
-  std::vector<uint8_t> transmitted;
-};
-
-class FakeGpio {
- public:
-  FakeGpio() : now_us_(0), level_(0) {}
-
-  int digitalRead(int) { return level_; }
-
-  void digitalWrite(int, int value) { level_ = value; }
-
-  int high() const { return 1; }
-
-  int low() const { return 0; }
-
-  uint32_t micros() const {
-    ++now_us_;
-    return now_us_;
-  }
-
-  void delayMicroseconds(uint32_t duration_us) const { now_us_ += duration_us; }
-
-  void randomSeed(unsigned long seed) const { now_us_ ^= static_cast<uint32_t>(seed); }
-
-  long random(long) const { return 0; }
-
- private:
-  mutable uint32_t now_us_;
-  int level_;
-};
-
-typedef PanBusT<115200, FakeSerial, FakeGpio, uint8_t, 128, uint16_t> TestPanBusT;
-
-void transfer(FakeSerial& from, FakeSerial& to) {
-  to.inject(from.takeTransmitted());
-}
 
 void test_available_reports_pending_payload_size(void) {
   FakeSerial sender_serial;
@@ -85,7 +12,7 @@ void test_available_reports_pending_payload_size(void) {
   static const uint8_t payload[] = {'a', 'b', 'c', 'd', 'e'};
 
   TEST_ASSERT_TRUE(sender.send(2, payload, sizeof(payload)));
-  transfer(sender_serial, receiver_serial);
+  transfer_serial_bytes(sender_serial, receiver_serial);
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(payload)), receiver.available());
 }
@@ -100,7 +27,7 @@ void test_receive_copies_payload_and_metadata(void) {
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(sender.send(2, payload, sizeof(payload)));
-  transfer(sender_serial, receiver_serial);
+  transfer_serial_bytes(sender_serial, receiver_serial);
 
   TEST_ASSERT_TRUE(receiver.receive(result, output));
   TEST_ASSERT_EQUAL_UINT8(1, result.source);
@@ -122,7 +49,7 @@ void test_receive_marks_truncation_for_small_buffers(void) {
   TestPanBusT::ReadResult result;
 
   TEST_ASSERT_TRUE(sender.send(TestPanBusT::BroadcastId, payload, sizeof(payload)));
-  transfer(sender_serial, receiver_serial);
+  transfer_serial_bytes(sender_serial, receiver_serial);
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(payload)), receiver.available());
   TEST_ASSERT_TRUE(receiver.receive(result, output));
@@ -134,10 +61,8 @@ void test_receive_marks_truncation_for_small_buffers(void) {
 
 }  // namespace
 
-int main(int, char**) {
-  UNITY_BEGIN();
+void run_panbus_transport_tests() {
   RUN_TEST(test_available_reports_pending_payload_size);
   RUN_TEST(test_receive_copies_payload_and_metadata);
   RUN_TEST(test_receive_marks_truncation_for_small_buffers);
-  return UNITY_END();
 }

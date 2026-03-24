@@ -10,51 +10,51 @@ This backlog is focused on fully vetting `PanBusT`, with extra attention on coll
 
 ## Collision And Channel Access
 
-- [ ] Idle-window timeout: `send()` fails when the bus never remains idle for a full interframe gap
+- [x] Idle-window timeout: `send()` fails when the bus never remains idle for a full interframe gap
 - [ ] Backoff interruption: a node abandons its current backoff attempt when traffic appears during the slot wait
-- [ ] Retry path: `send()` retries after a disrupted backoff and succeeds on a later attempt
+- [x] Retry path: `send()` retries after a disrupted backoff and succeeds on a later attempt
 - [ ] Retry exhaustion: `send()` returns failure after repeated channel interference exceeds the retry budget
-- [ ] Deterministic backoff growth: contention window grows by attempt and clamps at `MaxBackoffSlots`
-- [ ] Two-node simultaneous transmit: one node defers and only one frame is accepted at a time
-- [ ] Multi-node contention: three or more nodes competing eventually serialize without duplicate delivery
+- [ ] Deterministic backoff growth: contention window grows by attempt, clamps at `MaxBackoffSlots`, and uses scripted RNG values predictably
+- [ ] Two-node simultaneous transmit: true overlapping transmit attempts result in one node deferring and only one frame being accepted at a time
+- [ ] Multi-node contention: three or more nodes competing eventually serialize fairly without duplicate delivery
 - [ ] Busy receiver during transmit: inbound traffic seen while backing off prevents immediate transmit
-- [ ] Partial transmit failure: short serial write returns failure and driver-enable timing still unwinds correctly
+- [x] Partial transmit failure: short serial write returns failure and driver-enable timing still unwinds correctly
 
 ## Corruption And Malformed Frames
 
-- [ ] CRC corruption: a single flipped bit in payload is rejected
+- [x] CRC corruption: a single flipped bit in payload is rejected
 - [ ] Header corruption: a flipped bit in source, destination, flags, or length is rejected by CRC
-- [ ] Protocol version mismatch: frame is discarded
+- [x] Protocol version mismatch: frame is discarded
 - [ ] Escaped delimiter corruption: corrupted escape sequence does not produce a delivered packet
-- [ ] Truncated frame: receiver timeout drops an incomplete frame without surfacing a packet
-- [ ] Overlong length field: declared payload length larger than `MaxPayloadSize` is rejected
+- [x] Truncated frame: receiver timeout drops an incomplete frame without surfacing a packet
+- [x] Overlong length field: declared payload length larger than `MaxPayloadSize` is rejected
 - [ ] Overlong raw frame: receive path resets when raw bytes exceed `MTU`
 - [ ] Invalid encoded framing: stray escape byte at end of frame is dropped
-- [ ] Delimiter injection inside payload: escaped delimiter survives encode/decode and is delivered intact
-- [ ] Escape-byte payload round-trip: escaped escape byte survives encode/decode and is delivered intact
+- [x] Delimiter injection inside payload: escaped delimiter survives encode/decode and is delivered intact
+- [x] Escape-byte payload round-trip: escaped escape byte survives encode/decode and is delivered intact
 
 ## Addressing And Queue Semantics
 
-- [ ] Wrong destination: frame addressed to another node is ignored
-- [ ] Broadcast delivery: broadcast frame is accepted by non-source nodes
-- [ ] Self echo rejection: a node drops frames whose source matches its own node ID
-- [ ] Single-packet queue guard: a new valid frame is ignored while an older packet is still pending
-- [ ] Queue clears after receive: once read, the next valid packet can be accepted
+- [x] Wrong destination: frame addressed to another node is ignored
+- [x] Broadcast delivery: broadcast frame is accepted by non-source nodes
+- [x] Self echo rejection: a node drops frames whose source matches its own node ID
+- [x] Single-packet queue guard: a new valid frame is ignored while an older packet is still pending
+- [x] Queue clears after receive: once read, the next valid packet can be accepted
 
 ## Receive State Machine
 
-- [ ] Poll-only receive progression: partial byte arrival across multiple `poll()` calls still completes correctly
+- [ ] Poll-only receive progression: partial byte arrival across multiple `poll()` calls still completes correctly without requiring a full serial drain in one pass
 - [ ] Multiple frames in one serial drain: receiver accepts the first frame, then the next after queue is cleared
-- [ ] Timeout reset recovery: after an incomplete frame times out, the next valid frame is accepted cleanly
-- [ ] Zero-length payload frame: valid empty payload is delivered correctly
-- [ ] Maximum payload frame: `MaxPayloadSize` payload is transmitted and received correctly
+- [x] Timeout reset recovery: after an incomplete frame times out, the next valid frame is accepted cleanly
+- [x] Zero-length payload frame: valid empty payload is delivered correctly
+- [x] Maximum payload frame: `MaxPayloadSize` payload is transmitted and received correctly
 
 ## Serialization And Format
 
 - [ ] Little-endian identifier serialization for multi-byte identifier types
 - [ ] Little-endian CRC serialization for multi-byte CRC types
-- [ ] Alternate CRC widths: verify behavior with 8-bit, 16-bit, and 32-bit CRC template parameters
-- [ ] Alternate identifier widths: verify behavior with `uint16_t` and `uint32_t` node IDs
+- [ ] Alternate CRC widths: verify behavior with 8-bit, 16-bit, and 32-bit CRC template parameters, including serialization and validation
+- [ ] Alternate identifier widths: verify behavior with `uint16_t` and `uint32_t` node IDs, including serialization and addressing semantics
 
 ## Test Support Environment
 

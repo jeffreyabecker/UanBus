@@ -99,6 +99,22 @@ struct BusTransmission {
   std::vector<uint8_t> bytes;
 };
 
+struct TestFrameSpec {
+  TestFrameSpec()
+      : source(0),
+        destination(0),
+        flags(0),
+        version(1),
+        declared_length(0) {}
+
+  uint8_t source;
+  uint8_t destination;
+  uint8_t flags;
+  uint8_t version;
+  uint16_t declared_length;
+  std::vector<uint8_t> payload;
+};
+
 class SimulatedBus {
  public:
   explicit SimulatedBus(TestFaultInjector* fault_injector = NULL)
@@ -169,4 +185,13 @@ class TwoNodeFixture {
   TestNode second;
 };
 
+std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec);
+void scheduleExternalInjection(SimulatedBus& bus,
+                               uint32_t time_us,
+                               const std::vector<uint8_t>& bytes);
+
 void run_panbus_transport_tests();
+void run_panbus_corruption_tests();
+void run_panbus_addressing_tests();
+void run_panbus_receive_tests();
+void run_panbus_channel_tests();

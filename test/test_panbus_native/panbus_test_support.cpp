@@ -2,6 +2,36 @@
 
 #include <algorithm>
 
+namespace {
+
+template <typename TValue>
+void writeLittleEndian(uint8_t* buffer, TValue value) {
+  for (size_t index = 0; index < sizeof(TValue); ++index) {
+    buffer[index] = static_cast<uint8_t>(value & 0xFFU);
+    value = static_cast<TValue>(value >> 8U);
+  }
+}
+
+uint16_t computeCrc16(const uint8_t* data, size_t length) {
+  const uint16_t polynomial = 0x1021U;
+  uint16_t crc = 0xFFFFU;
+
+  for (size_t index = 0; index < length; ++index) {
+    crc ^= static_cast<uint16_t>(data[index]) << 8U;
+    for (uint8_t bit = 0; bit < 8U; ++bit) {
+      if ((crc & 0x8000U) != 0U) {
+        crc = static_cast<uint16_t>((crc << 1U) ^ polynomial);
+      } else {
+        crc = static_cast<uint16_t>(crc << 1U);
+      }
+    }
+  }
+
+  return crc;
+}
+
+}  // namespace
+
 uint32_t TestRuntime::now_us_ = 0;
 unsigned long TestRuntime::last_seed_ = 0;
 std::map<int, int> TestRuntime::pin_levels_;
@@ -250,3 +280,46 @@ void TwoNodeFixture::reset() {
 }
 
 void TwoNodeFixture::advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }
+
+std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec) {
+  const size_t header_size = 1U + 1U + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(uint16_t);
+  const size_t raw_size = header_size + spec.payload.size() + sizeof(uint16_t);
+  std::vector<uint8_t> raw(raw_size);
+  size_t offset = 0;
+  raw[offset++] = spec.version;
+  raw[offset++] = spec.flags;
+  raw[offset++] = spec.source;
+  raw[offset++] = spec.destination;
+  writeLittleEndian<uint16_t>(&raw[offset], spec.declared_length);
+  offset += sizeof(uint16_t);
+
+  if (!spec.payload.empty()) {
+    std::copy(spec.payload.begin(), spec.payload.end(), raw.begin() + static_cast<long>(offset));
+    offset += spec.payload.size();
+  }
+
+  const uint16_t crc = computeCrc16(raw.data(), offset);
+  writeLittleEndian<uint16_t>(&raw[offset], crc);
+
+  std::vector<uint8_t> encoded;
+  encoded.reserve(1U + raw.size() * 2U);
+  encoded.push_back(0x7EU);
+
+  for (size_t index = 0; index < raw.size(); ++index) {
+    const uint8_t value = raw[index];
+    if (value == 0x7EU || value == 0x7DU) {
+      encoded.push_back(0x7DU);
+      encoded.push_back(static_cast<uint8_t>(value ^ 0x20U));
+    } else {
+      encoded.push_back(value);
+    }
+  }
+
+  return encoded;
+}
+
+void scheduleExternalInjection(SimulatedBus& bus,
+                               uint32_t time_us,
+                               const std::vector<uint8_t>& bytes) {
+  TestRuntime::scheduleAt(time_us, [&bus, bytes]() { bus.injectExternal(bytes); });
+}

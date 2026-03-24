@@ -13,5 +13,7 @@ int main(int, char**) {
   run_panbus_addressing_tests();
   run_panbus_receive_tests();
   run_panbus_channel_tests();
+  run_panbus_format_tests();
+  run_panbus_guard_tests();
   return UNITY_END();
 }

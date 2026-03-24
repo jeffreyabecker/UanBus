@@ -36,6 +36,7 @@ uint32_t TestRuntime::now_us_ = 0;
 unsigned long TestRuntime::last_seed_ = 0;
 std::map<int, int> TestRuntime::pin_levels_;
 std::vector<PinWriteEvent> TestRuntime::pin_history_;
+std::vector<RandomCallEvent> TestRuntime::random_history_;
 std::deque<long> TestRuntime::random_values_;
 std::vector<TestRuntime::ScheduledAction> TestRuntime::scheduled_actions_;
 
@@ -44,6 +45,7 @@ void TestRuntime::reset() {
   last_seed_ = 0;
   pin_levels_.clear();
   pin_history_.clear();
+  random_history_.clear();
   random_values_.clear();
   scheduled_actions_.clear();
 }
@@ -65,10 +67,12 @@ void TestRuntime::queueRandom(long value) { random_values_.push_back(value); }
 
 long TestRuntime::consumeRandom(long upper_bound) {
   if (upper_bound <= 0) {
+    random_history_.push_back(RandomCallEvent{upper_bound, 0});
     return 0;
   }
 
   if (random_values_.empty()) {
+    random_history_.push_back(RandomCallEvent{upper_bound, 0});
     return 0;
   }
 
@@ -80,6 +84,7 @@ long TestRuntime::consumeRandom(long upper_bound) {
   if (value >= upper_bound) {
     value = upper_bound - 1;
   }
+  random_history_.push_back(RandomCallEvent{upper_bound, value});
   return value;
 }
 
@@ -101,6 +106,8 @@ int TestRuntime::readPin(int pin) {
 }
 
 const std::vector<PinWriteEvent>& TestRuntime::pinHistory() { return pin_history_; }
+
+const std::vector<RandomCallEvent>& TestRuntime::randomHistory() { return random_history_; }
 
 void TestRuntime::clearPinHistory() { pin_history_.clear(); }
 
@@ -316,6 +323,33 @@ std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec) {
   }
 
   return encoded;
+}
+
+std::vector<uint8_t> decodeWireFrame(const std::vector<uint8_t>& encoded) {
+  std::vector<uint8_t> raw;
+  bool escaping = false;
+
+  for (size_t index = 0; index < encoded.size(); ++index) {
+    const uint8_t value = encoded[index];
+    if (index == 0 && value == 0x7EU) {
+      continue;
+    }
+
+    if (escaping) {
+      raw.push_back(static_cast<uint8_t>(value ^ 0x20U));
+      escaping = false;
+      continue;
+    }
+
+    if (value == 0x7DU) {
+      escaping = true;
+      continue;
+    }
+
+    raw.push_back(value);
+  }
+
+  return raw;
 }
 
 void scheduleExternalInjection(SimulatedBus& bus,

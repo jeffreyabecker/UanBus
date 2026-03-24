@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <type_traits>
 #include <stdint.h>
 #include <utility>
 #include <vector>
@@ -15,6 +16,11 @@ struct PinWriteEvent {
   uint32_t time_us;
   int pin;
   int value;
+};
+
+struct RandomCallEvent {
+  long upper_bound;
+  long returned_value;
 };
 
 class TestRuntime {
@@ -30,6 +36,7 @@ class TestRuntime {
   static void writePin(int pin, int value);
   static int readPin(int pin);
   static const std::vector<PinWriteEvent>& pinHistory();
+  static const std::vector<RandomCallEvent>& randomHistory();
   static void clearPinHistory();
   static void scheduleAt(uint32_t time_us, const std::function<void()>& action);
   static void runScheduled();
@@ -44,6 +51,7 @@ class TestRuntime {
   static unsigned long last_seed_;
   static std::map<int, int> pin_levels_;
   static std::vector<PinWriteEvent> pin_history_;
+  static std::vector<RandomCallEvent> random_history_;
   static std::deque<long> random_values_;
   static std::vector<ScheduledAction> scheduled_actions_;
 };
@@ -155,6 +163,9 @@ class SimulatedBusSerial {
 
 typedef PanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t> TestPanBusT;
 
+template <typename TIdentifier, typename TCrc>
+using PanBusTestType = PanBusT<115200, SimulatedBusSerial, TestGpio, TIdentifier, 128, TCrc>;
+
 struct TestNode {
   SimulatedBusSerial serial;
   TestPanBusT bus;
@@ -185,7 +196,93 @@ class TwoNodeFixture {
   TestNode second;
 };
 
+template <typename TIdentifier, typename TCrc>
+struct TestNodeT {
+  SimulatedBusSerial serial;
+  PanBusTestType<TIdentifier, TCrc> bus;
+
+  TestNodeT(SimulatedBus& shared_bus, TIdentifier node_id, int driver_enable_pin)
+      : serial(shared_bus, driver_enable_pin),
+        bus(node_id, serial, driver_enable_pin) {}
+};
+
+template <typename TIdentifier, typename TCrc>
+class TwoNodeFixtureT {
+ public:
+  TwoNodeFixtureT(TIdentifier first_id,
+                  TIdentifier second_id,
+                  int first_driver_enable_pin = 7,
+                  int second_driver_enable_pin = 8)
+      : bus(&faults),
+        first(bus, first_id, first_driver_enable_pin),
+        second(bus, second_id, second_driver_enable_pin) {
+    reset();
+  }
+
+  void reset() {
+    faults.reset();
+    TestRuntime::reset();
+    bus.clearTransmissions();
+  }
+
+  void advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }
+
+  TestFaultInjector faults;
+  SimulatedBus bus;
+  TestNodeT<TIdentifier, TCrc> first;
+  TestNodeT<TIdentifier, TCrc> second;
+};
+
+template <typename TValue>
+TValue readLittleEndianValue(const uint8_t* buffer) {
+  typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+  UnsignedValue value = 0;
+  for (size_t index = 0; index < sizeof(TValue); ++index) {
+    value |= static_cast<UnsignedValue>(buffer[index]) << (index * 8U);
+  }
+  return static_cast<TValue>(value);
+}
+
 std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec);
+std::vector<uint8_t> decodeWireFrame(const std::vector<uint8_t>& encoded);
+template <typename TCrc>
+TCrc computeTestCrc(const uint8_t* data, size_t length) {
+  const uint32_t width = static_cast<uint32_t>(sizeof(TCrc) * 8U);
+  const uint64_t top_bit = 1ULL << (width - 1U);
+  const uint64_t mask = (1ULL << width) - 1ULL;
+  uint64_t crc = mask;
+
+  uint64_t polynomial = 0x1021U;
+  switch (sizeof(TCrc)) {
+    case 1:
+      polynomial = 0x07U;
+      break;
+    case 2:
+      polynomial = 0x1021U;
+      break;
+    case 4:
+      polynomial = 0x04C11DB7UL;
+      break;
+    default:
+      polynomial = 0x1021U;
+      break;
+  }
+
+  for (size_t index = 0; index < length; ++index) {
+    crc ^= static_cast<uint64_t>(data[index]) << (width - 8U);
+    for (uint8_t bit = 0; bit < 8U; ++bit) {
+      if ((crc & top_bit) != 0U) {
+        crc = (crc << 1U) ^ polynomial;
+      } else {
+        crc <<= 1U;
+      }
+      crc &= mask;
+    }
+  }
+
+  return static_cast<TCrc>(crc & mask);
+}
+
 void scheduleExternalInjection(SimulatedBus& bus,
                                uint32_t time_us,
                                const std::vector<uint8_t>& bytes);
@@ -195,3 +292,5 @@ void run_panbus_corruption_tests();
 void run_panbus_addressing_tests();
 void run_panbus_receive_tests();
 void run_panbus_channel_tests();
+void run_panbus_format_tests();
+void run_panbus_guard_tests();

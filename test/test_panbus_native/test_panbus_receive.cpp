@@ -68,6 +68,38 @@ void test_receive_recovers_after_timeout_from_truncated_frame(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
 }
 
+void test_poll_only_receive_progression_handles_bytewise_arrival(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec frame;
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  frame.source = 9;
+  frame.destination = 2;
+  frame.payload.push_back('s');
+  frame.payload.push_back('l');
+  frame.payload.push_back('o');
+  frame.payload.push_back('w');
+  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
+  const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
+
+  for (size_t index = 0; index < encoded.size(); ++index) {
+    scheduleExternalInjection(fixture.bus,
+                              static_cast<uint32_t>((index + 1U) * 100U),
+                              std::vector<uint8_t>(1U, encoded[index]));
+  }
+
+  for (size_t index = 0; index < encoded.size() - 1U; ++index) {
+    fixture.advance(100U);
+    fixture.second.bus.poll();
+    TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
+  }
+
+  fixture.advance(100U);
+  TEST_ASSERT_EQUAL_INT(4, fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
+}
+
 }  // namespace
 
 void run_panbus_receive_tests() {
@@ -75,4 +107,5 @@ void run_panbus_receive_tests() {
   RUN_TEST(test_maximum_payload_round_trip);
   RUN_TEST(test_escaped_payload_bytes_round_trip);
   RUN_TEST(test_receive_recovers_after_timeout_from_truncated_frame);
+  RUN_TEST(test_poll_only_receive_progression_handles_bytewise_arrival);
 }

@@ -19,7 +19,7 @@ void test_protocol_version_mismatch_is_discarded(void) {
   TestFrameSpec frame;
   frame.source = 9;
   frame.destination = 2;
-  frame.version = 2;
+  frame.control = makeTestControl(2);
   frame.payload.push_back('v');
   frame.declared_length = static_cast<uint16_t>(frame.payload.size());
 

@@ -455,11 +455,12 @@ void FourNodeFixture::reset() {
 void FourNodeFixture::advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }
 
 std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec) {
-  const size_t header_size = 1U + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(uint16_t);
+  const size_t header_size = sizeof(uint16_t) + sizeof(uint8_t) + sizeof(uint8_t) + sizeof(uint16_t);
   const size_t raw_size = header_size + spec.payload.size() + sizeof(uint16_t);
   std::vector<uint8_t> raw(raw_size);
   size_t offset = 0;
-  raw[offset++] = spec.version;
+  writeLittleEndian<uint16_t>(&raw[offset], spec.control);
+  offset += sizeof(uint16_t);
   raw[offset++] = spec.source;
   raw[offset++] = spec.destination;
   writeLittleEndian<uint16_t>(&raw[offset], spec.declared_length);

@@ -115,16 +115,21 @@ struct BusTransmission {
   bool collided;
 };
 
+inline constexpr uint16_t makeTestControl(uint8_t version, uint16_t control_data = 0) {
+  return static_cast<uint16_t>((static_cast<uint16_t>(version & 0x0FU) << 12U) |
+                               (control_data & 0x0FFFU));
+}
+
 struct TestFrameSpec {
   TestFrameSpec()
-      : source(0),
+      : control(makeTestControl(1)),
+        source(0),
         destination(0),
-        version(1),
         declared_length(0) {}
 
+  uint16_t control;
   uint8_t source;
   uint8_t destination;
-  uint8_t version;
   uint16_t declared_length;
   std::vector<uint8_t> payload;
 };

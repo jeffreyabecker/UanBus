@@ -144,6 +144,7 @@ void test_send_accepts_public_frame_view(void) {
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'f', 'r', 'm'};
 
+  frame.control = 0x0234U;
   frame.source = 99;
   frame.destination = 2;
   frame.length = sizeof(payload);
@@ -153,6 +154,7 @@ void test_send_accepts_public_frame_view(void) {
   result.payload = output;
   result.length = sizeof(output);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
+  TEST_ASSERT_EQUAL_HEX16(TestUanBusT::makeControl(0x0234U), result.control);
   TEST_ASSERT_EQUAL_UINT(1, result.source);
   TEST_ASSERT_EQUAL_UINT(2, result.destination);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);

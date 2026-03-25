@@ -25,9 +25,18 @@ public:
     using Frame = uanbus_detail::UanBusFrame<Core::MaxPayloadSize>;
 
     static constexpr uint32_t BaudRate = SerialBaudRate;
+    static constexpr size_t ControlBytes = Core::ControlBytes;
     static constexpr size_t IdentifierBytes = Core::IdentifierBytes;
     static constexpr size_t MaxPayloadSize = Core::MaxPayloadSize;
     static constexpr uint8_t BroadcastId = Core::BroadcastId;
+    static constexpr uint8_t ProtocolVersion = Core::ProtocolVersion;
+    static constexpr uint16_t ControlDataMask = Core::ControlDataMask;
+    static constexpr uint16_t DefaultControl = Core::DefaultControl;
+
+    static constexpr uint16_t makeControl(uint16_t control_data = 0)
+    {
+        return Core::makeControl(control_data);
+    }
 
     UanBusT(uint8_t node_id,
             TSerial &serial,
@@ -89,6 +98,7 @@ public:
         const size_t payload_capacity = frame.length;
         uint8_t *payload_buffer = const_cast<uint8_t *>(frame.payload);
 
+        frame.control = received_frame.control;
         frame.source = received_frame.source;
         frame.destination = received_frame.destination;
         frame.length = received_frame.length;
@@ -105,14 +115,15 @@ public:
 
     bool send(uint8_t destination,
               const uint8_t *payload,
-              size_t payload_length)
+              size_t payload_length,
+              uint16_t control = DefaultControl)
     {
         if (payload == NULL || payload_length > MaxPayloadSize)
         {
             return false;
         }
 
-        return sendFrame(destination, payload, payload_length);
+        return sendFrame(destination, payload, payload_length, control);
     }
 
     bool send(const FrameView &frame)
@@ -133,10 +144,11 @@ private:
 
     bool sendFrame(uint8_t destination,
                    const uint8_t *payload,
-                   size_t payload_length)
+                   size_t payload_length,
+                   uint16_t control)
     {
         Frame outbound_frame;
-        if (!core_.makeOutboundFrame(destination, payload, payload_length, outbound_frame))
+        if (!core_.makeOutboundFrame(destination, payload, payload_length, control, outbound_frame))
         {
             return false;
         }

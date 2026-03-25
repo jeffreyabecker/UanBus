@@ -14,8 +14,10 @@ void test_uint8_identifier_serializes_on_wire(void) {
   TEST_ASSERT_EQUAL_UINT(1, fixture.bus.transmissions().size());
 
   const std::vector<uint8_t> raw = decodeWireFrame(fixture.bus.transmissions()[0].bytes);
-  TEST_ASSERT_EQUAL_HEX8(0x12, raw[1]);
-  TEST_ASSERT_EQUAL_HEX8(0x34, raw[2]);
+  TEST_ASSERT_EQUAL_HEX8(0x00, raw[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x10, raw[1]);
+  TEST_ASSERT_EQUAL_HEX8(0x12, raw[2]);
+  TEST_ASSERT_EQUAL_HEX8(0x34, raw[3]);
 }
 
 void test_uint16_crc_serializes_little_endian_on_wire(void) {

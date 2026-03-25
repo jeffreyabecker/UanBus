@@ -208,7 +208,7 @@ void test_queue_send_flushes_one_encoded_frame(void) {
 
 void test_queue_send_accepts_public_packet_type(void) {
   TwoNodeFixture fixture;
-  PanBusPacket<uint8_t, TestPanBusT::MaxPayloadSize> packet = {};
+  TestPanBusT::PacketView packet = {};
   TestPanBusT::ReadResult result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'p', 'k', 't'};
@@ -217,7 +217,7 @@ void test_queue_send_accepts_public_packet_type(void) {
   packet.destination = 2;
   packet.flags = 0x34U;
   packet.length = sizeof(payload);
-  memcpy(packet.payload, payload, sizeof(payload));
+  packet.payload = payload;
 
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(packet));
   TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());

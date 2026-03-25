@@ -6,7 +6,6 @@
 #include <type_traits>
 
 #include "PanBusDetail.h"
-#include "PanBusPacket.h"
 #include "PanBusRingBuffer.h"
 
 template <uint32_t SerialBaudRate,
@@ -50,7 +49,25 @@ public:
         bool truncated;
     };
 
-    typedef PanBusPacket<TIdentifier, MaxPayloadSize> Packet;
+    struct PacketView
+    {
+        TIdentifier source;
+        TIdentifier destination;
+        uint8_t flags;
+        size_t length;
+        const uint8_t *payload;
+    };
+
+    struct Packet
+    {
+        static constexpr size_t PayloadCapacity = MaxPayloadSize;
+
+        TIdentifier source;
+        TIdentifier destination;
+        uint8_t flags;
+        size_t length;
+        uint8_t payload[MaxPayloadSize];
+    };
 
     struct StagedFrame
     {
@@ -199,6 +216,17 @@ public:
         return queueSendLocked(packet);
     }
 
+    bool queueSend(const PacketView &packet)
+    {
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return false;
+        }
+
+        return queueSendLocked(packet);
+    }
+
     bool flushQueuedSend()
     {
         LockGuard lock = lock_.lock();
@@ -240,6 +268,17 @@ public:
         return sendLocked(destination, payload, payload_length, flags);
     }
 
+    bool send(const PacketView &packet)
+    {
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return false;
+        }
+
+        return sendLocked(packet);
+    }
+
 private:
     bool queueSendLocked(TIdentifier destination,
                          const uint8_t *payload,
@@ -261,6 +300,22 @@ private:
     }
 
     bool queueSendLocked(const Packet &packet)
+    {
+        Packet queued_packet;
+        if (!copyTransmitPacket(packet, queued_packet))
+        {
+            return false;
+        }
+
+        if (tx_packet_queue_.push(queued_packet))
+        {
+            return true;
+        }
+
+        return handleFullTransmitQueue(queued_packet);
+    }
+
+    bool queueSendLocked(const PacketView &packet)
     {
         Packet queued_packet;
         if (!copyTransmitPacket(packet, queued_packet))
@@ -307,6 +362,17 @@ private:
         }
 
         return transmitPacketLocked(packet);
+    }
+
+    bool sendLocked(const PacketView &packet)
+    {
+        Packet owned_packet;
+        if (!copyTransmitPacket(packet, owned_packet))
+        {
+            return false;
+        }
+
+        return transmitPacketLocked(owned_packet);
     }
 
     bool transmitPacketLocked(const Packet &packet)
@@ -659,6 +725,30 @@ private:
     bool copyTransmitPacket(const Packet &input, Packet &packet) const
     {
         if (input.length > MaxPayloadSize)
+        {
+            return false;
+        }
+
+        packet.source = node_id_;
+        packet.destination = input.destination;
+        packet.flags = input.flags;
+        packet.length = input.length;
+        if (packet.length != 0)
+        {
+            memcpy(packet.payload, input.payload, packet.length);
+        }
+
+        return true;
+    }
+
+    bool copyTransmitPacket(const PacketView &input, Packet &packet) const
+    {
+        if (input.length > MaxPayloadSize)
+        {
+            return false;
+        }
+
+        if (input.length != 0 && input.payload == NULL)
         {
             return false;
         }

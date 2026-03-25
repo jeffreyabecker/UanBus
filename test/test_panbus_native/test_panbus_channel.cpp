@@ -206,6 +206,30 @@ void test_queue_send_flushes_one_encoded_frame(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
 
+void test_queue_send_accepts_public_packet_type(void) {
+  TwoNodeFixture fixture;
+  PanBusPacket<uint8_t, TestPanBusT::MaxPayloadSize> packet = {};
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  static const uint8_t payload[] = {'p', 'k', 't'};
+
+  packet.source = 99;
+  packet.destination = 2;
+  packet.flags = 0x34U;
+  packet.length = sizeof(payload);
+  memcpy(packet.payload, payload, sizeof(payload));
+
+  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(packet));
+  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
+  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(1, result.source);
+  TEST_ASSERT_EQUAL_UINT(2, result.destination);
+  TEST_ASSERT_EQUAL_UINT8(0x34U, result.flags);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
+}
+
 void test_queue_send_fails_when_frame_queue_is_full(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'f'};
@@ -551,6 +575,7 @@ void run_panbus_channel_tests() {
   RUN_TEST(test_busy_receiver_during_backoff_prevents_immediate_transmit);
   RUN_TEST(test_partial_write_failure_returns_false_and_releases_driver);
   RUN_TEST(test_queue_send_flushes_one_encoded_frame);
+  RUN_TEST(test_queue_send_accepts_public_packet_type);
   RUN_TEST(test_queue_send_fails_when_frame_queue_is_full);
   RUN_TEST(test_queue_send_can_use_drop_oldest_full_policy);
   RUN_TEST(test_custom_lock_provider_acquires_guard_for_transmit_paths);

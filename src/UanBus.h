@@ -52,7 +52,6 @@ public:
                   int driver_enable_pin)
         : Base(node_id,
                serial,
-               driver_enable_pin,
                ArduinoGpio(receiver_enable_pin, driver_enable_pin))
     {
     }

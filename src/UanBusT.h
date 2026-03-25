@@ -13,14 +13,12 @@ template <uint32_t SerialBaudRate,
           typename TIdentifier,
           size_t MTU,
           typename TCrc,
-          typename TLock = uanbus_detail::NoopLock,
           typename std::enable_if<uanbus_detail::IsValidUanBusConfig<TSerial,
                                                                      TGPIO,
                                                                      TIdentifier,
                                                                      MTU,
                                                                      SerialBaudRate,
-                                                                     TCrc,
-                                                                     TLock>::value,
+                                                                     TCrc>::value,
                                   int>::type = 0>
 class UanBusT
 {
@@ -32,8 +30,6 @@ public:
     static constexpr TIdentifier BroadcastId =
         std::numeric_limits<TIdentifier>::max();
     static constexpr uint8_t NoSequence = 0;
-    using Lock = TLock;
-    using LockGuard = typename uanbus_detail::LockResultType<Lock>::type;
 
     struct PacketView
     {
@@ -63,11 +59,9 @@ public:
 
     UanBusT(TIdentifier node_id,
             TSerial &serial,
-            int driver_enable_pin,
             const TGPIO &gpio_adapter)
         : serial_(serial),
           gpio_(gpio_adapter),
-          driver_enable_pin_(driver_enable_pin),
           node_id_(node_id),
           rx_frame_(),
           has_pending_packet_(false),
@@ -87,12 +81,7 @@ public:
 
     void poll()
     {
-        LockGuard lock = lock_.lock();
-        if (!lock.acquired())
-        {
-            return;
-        }
-        pollLocked();
+        pollTransport();
     }
 
     bool ingestReceivedByte(uint8_t byte)
@@ -102,25 +91,14 @@ public:
 
     bool ingestReceivedByteFromIsr(uint8_t byte, uint32_t timestamp_us)
     {
-        LockGuard lock = lock_.lock();
-        if (!lock.acquired())
-        {
-            return false;
-        }
-        return handleReceivedByteLocked(byte, timestamp_us);
+        return handleReceivedByte(byte, timestamp_us);
     }
 
     int available()
     {
-        LockGuard lock = lock_.lock();
-        if (!lock.acquired())
-        {
-            return 0;
-        }
-
-        pollLocked();
+        pollTransport();
         Packet packet;
-        if (!tryPeekReceivedPacketLocked(packet))
+        if (!tryPeekReceivedPacket(packet))
         {
             return 0;
         }
@@ -135,15 +113,9 @@ public:
 
     size_t receive(PacketView &packet)
     {
-        LockGuard lock = lock_.lock();
-        if (!lock.acquired())
-        {
-            return 0;
-        }
-
-        pollLocked();
+        pollTransport();
         Packet packet_data;
-        if (!tryPopReceivedPacketLocked(packet_data))
+        if (!tryPopReceivedPacket(packet_data))
         {
             return 0;
         }
@@ -176,28 +148,16 @@ public:
             return false;
         }
 
-        LockGuard lock = lock_.lock();
-        if (!lock.acquired())
-        {
-            return false;
-        }
-
-        return sendLocked(destination, payload, payload_length, sequence);
+        return sendPacket(destination, payload, payload_length, sequence);
     }
 
     bool send(const PacketView &packet)
     {
-        LockGuard lock = lock_.lock();
-        if (!lock.acquired())
-        {
-            return false;
-        }
-
-        return sendLocked(packet);
+        return sendPacket(packet);
     }
 
 private:
-    bool sendLocked(TIdentifier destination,
+    bool sendPacket(TIdentifier destination,
                     const uint8_t *payload,
                     size_t payload_length,
                     uint8_t sequence)
@@ -208,10 +168,10 @@ private:
             return false;
         }
 
-        return transmitPacketLocked(packet);
+        return transmitPacket(packet);
     }
 
-    bool sendLocked(const PacketView &packet)
+    bool sendPacket(const PacketView &packet)
     {
         Packet owned_packet;
         if (!copyTransmitPacket(packet, owned_packet))
@@ -219,10 +179,10 @@ private:
             return false;
         }
 
-        return transmitPacketLocked(owned_packet);
+        return transmitPacket(owned_packet);
     }
 
-    bool transmitPacketLocked(const Packet &packet)
+    bool transmitPacket(const Packet &packet)
     {
         size_t encoded_length = 0;
         uint8_t wire_frame[MaxEncodedFrameSize];
@@ -231,37 +191,37 @@ private:
             return false;
         }
 
-        return transmitEncodedFrameLocked(wire_frame, encoded_length);
+        return transmitEncodedFrame(wire_frame, encoded_length);
     }
 
-    bool transmitEncodedFrameLocked(const uint8_t *wire_frame, size_t encoded_length)
+    bool transmitEncodedFrame(const uint8_t *wire_frame, size_t encoded_length)
     {
         for (uint8_t attempt = 0; attempt <= MaxRetries; ++attempt)
         {
-            if (!waitForIdleWindowLocked(ChannelAccessTimeoutUs))
+            if (!waitForIdleWindow(ChannelAccessTimeoutUs))
             {
                 return false;
             }
 
             const uint16_t backoff_slots = randomBackoffSlots(attempt);
-            if (!waitBackoffLocked(backoff_slots))
+            if (!waitBackoff(backoff_slots))
             {
                 continue;
             }
 
-            return emitEncodedFrameLocked(wire_frame, encoded_length);
+            return emitEncodedFrame(wire_frame, encoded_length);
         }
 
         return false;
     }
 
-    void pollLocked()
+    void pollTransport()
     {
         if (receiving_ && elapsedMicros(last_rx_byte_us_) > ReceiveTimeoutUs)
         {
-            abortReceiveLocked();
+            abortReceive();
         }
-        pumpReceiveLocked();
+        pumpReceive();
     }
 
     static constexpr uint8_t FrameDelimiter = 0x7E;
@@ -293,7 +253,7 @@ private:
         return (numerator + denominator - 1U) / denominator;
     }
 
-    size_t pumpReceiveLocked()
+    size_t pumpReceive()
     {
         size_t bytes_read = 0;
 
@@ -306,7 +266,7 @@ private:
             }
 
             ++bytes_read;
-            if (!handleReceivedByteLocked(byte, gpio_.micros()))
+            if (!handleReceivedByte(byte, gpio_.micros()))
             {
                 break;
             }
@@ -315,12 +275,12 @@ private:
         return bytes_read;
     }
 
-    bool handleReceivedByteLocked(uint8_t byte, uint32_t timestamp_us)
+    bool handleReceivedByte(uint8_t byte, uint32_t timestamp_us)
     {
         if (byte == FrameDelimiter)
         {
-            abortReceiveLocked();
-            beginReceiveFrameLocked(timestamp_us);
+            abortReceive();
+            beginReceiveFrame(timestamp_us);
             return true;
         }
 
@@ -344,7 +304,7 @@ private:
 
         if (rx_frame_.length >= MTU)
         {
-            abortReceiveLocked();
+            abortReceive();
             return true;
         }
 
@@ -359,14 +319,14 @@ private:
 
             if (payload_length > MaxPayloadSize)
             {
-                abortReceiveLocked();
+                abortReceive();
                 return true;
             }
 
             expected_length_ = HeaderSize + payload_length + sizeof(TCrc);
             if (expected_length_ > MTU)
             {
-                abortReceiveLocked();
+                abortReceive();
                 return true;
             }
         }
@@ -386,7 +346,7 @@ private:
         return true;
     }
 
-    void beginReceiveFrameLocked(uint32_t timestamp_us)
+    void beginReceiveFrame(uint32_t timestamp_us)
     {
         if (has_pending_packet_)
         {
@@ -400,7 +360,7 @@ private:
         last_rx_byte_us_ = timestamp_us;
     }
 
-    bool tryPeekReceivedPacketLocked(Packet &packet)
+    bool tryPeekReceivedPacket(Packet &packet)
     {
         if (!has_pending_packet_)
         {
@@ -424,15 +384,15 @@ private:
         return true;
     }
 
-    bool tryPopReceivedPacketLocked(Packet &packet)
+    bool tryPopReceivedPacket(Packet &packet)
     {
         if (!has_pending_packet_)
         {
             return false;
         }
 
-        const bool has_packet = tryPeekReceivedPacketLocked(packet);
-        clearPendingPacketLocked();
+        const bool has_packet = tryPeekReceivedPacket(packet);
+        clearPendingPacket();
         return has_packet;
     }
 
@@ -480,14 +440,14 @@ private:
         return true;
     }
 
-    bool waitForIdleWindowLocked(uint32_t timeout_us)
+    bool waitForIdleWindow(uint32_t timeout_us)
     {
         const uint32_t start_us = gpio_.micros();
         uint32_t idle_since_us = gpio_.micros();
 
         while (elapsedMicros(start_us) < timeout_us)
         {
-            const size_t bytes_seen = pumpReceiveLocked();
+            const size_t bytes_seen = pumpReceive();
             if (bytes_seen != 0 || serial_.available() > 0)
             {
                 idle_since_us = gpio_.micros();
@@ -503,7 +463,7 @@ private:
         return false;
     }
 
-    bool waitBackoffLocked(uint16_t backoff_slots)
+    bool waitBackoff(uint16_t backoff_slots)
     {
         const uint32_t backoff_start_us = gpio_.micros();
         const uint32_t total_backoff_us =
@@ -511,7 +471,7 @@ private:
 
         while (elapsedMicros(backoff_start_us) < total_backoff_us)
         {
-            if (pumpReceiveLocked() != 0 || serial_.available() > 0)
+            if (pumpReceive() != 0 || serial_.available() > 0)
             {
                 return false;
             }
@@ -628,7 +588,7 @@ private:
         return true;
     }
 
-    bool emitEncodedFrameLocked(const uint8_t *wire_frame, size_t encoded_length)
+    bool emitEncodedFrame(const uint8_t *wire_frame, size_t encoded_length)
     {
         setRxEnabled(false);
         setTxEnabled(true);
@@ -751,7 +711,7 @@ private:
         return ceilDivide(bits * 1000000UL, BaudRate);
     }
 
-    void abortReceiveLocked()
+    void abortReceive()
     {
         receiving_ = false;
         escaping_ = false;
@@ -762,7 +722,7 @@ private:
         }
     }
 
-    void clearPendingPacketLocked()
+    void clearPendingPacket()
     {
         has_pending_packet_ = false;
         rx_frame_.length = 0;
@@ -892,8 +852,6 @@ private:
 
     TSerial &serial_;
     TGPIO gpio_;
-    mutable Lock lock_;
-    int driver_enable_pin_;
     TIdentifier node_id_;
     RawReceiveFrame rx_frame_;
     bool has_pending_packet_;

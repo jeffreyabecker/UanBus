@@ -6,52 +6,6 @@
 
 namespace {
 
-struct CountingLockGuard {
-  CountingLockGuard() { ++construction_count_; }
-  ~CountingLockGuard() { ++destruction_count_; }
-
-  bool acquired() const { return true; }
-
-  CountingLockGuard(const CountingLockGuard&) = delete;
-  CountingLockGuard& operator=(const CountingLockGuard&) = delete;
-  CountingLockGuard(CountingLockGuard&&) {}
-  CountingLockGuard& operator=(CountingLockGuard&&) = delete;
-
-  static void reset() {
-    construction_count_ = 0;
-    destruction_count_ = 0;
-  }
-
-  static size_t constructionCount() { return construction_count_; }
-  static size_t destructionCount() { return destruction_count_; }
-
-  static size_t construction_count_;
-  static size_t destruction_count_;
-};
-
-size_t CountingLockGuard::construction_count_ = 0;
-size_t CountingLockGuard::destruction_count_ = 0;
-
-struct CountingLock {
-  CountingLockGuard lock() { return CountingLockGuard(); }
-};
-
-struct RejectingLockGuard {
-  bool acquired() const { return false; }
-};
-
-struct RejectingLock {
-  RejectingLockGuard lock() { return RejectingLockGuard(); }
-};
-
-using GuardedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
-                       uint16_t,
-                       CountingLock>;
-
-using RejectedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
-                        uint16_t,
-                        RejectingLock>;
-
 std::vector<uint8_t> makeCorruptedWireFrame(const TestFrameSpec& frame) {
   std::vector<uint8_t> encoded = buildEncodedFrame(frame);
   if (!encoded.empty()) {
@@ -383,82 +337,6 @@ void test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(valid_frame.payload.data(), output, valid_frame.payload.size());
 }
 
-void test_custom_lock_provider_acquires_guard_for_foreground_receive_paths(void) {
-  GuardedTwoNodeFixture fixture(1, 2);
-  static const uint8_t payload[] = {'l', 'o', 'c', 'k'};
-  UanBusTestType<uint8_t,
-                 uint16_t,
-                 CountingLock>::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  CountingLockGuard::reset();
-
-  TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(payload)), fixture.second.bus.available());
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
-  TEST_ASSERT_TRUE(CountingLockGuard::constructionCount() > 0);
-  TEST_ASSERT_EQUAL_UINT(CountingLockGuard::constructionCount(),
-                         CountingLockGuard::destructionCount());
-}
-
-void test_custom_lock_provider_acquires_guard_for_isr_receive_path(void) {
-  GuardedTwoNodeFixture fixture(1, 2);
-  TestFrameSpec frame;
-  UanBusTestType<uint8_t,
-                 uint16_t,
-                 CountingLock>::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  frame.source = 9;
-  frame.destination = 2;
-  frame.payload.assign({'i', 'r', 'q'});
-  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
-
-  CountingLockGuard::reset();
-
-  const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
-  for (size_t index = 0; index < encoded.size(); ++index) {
-    TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByteFromIsr(
-        encoded[index], static_cast<uint32_t>((index + 1U) * 75U)));
-  }
-
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(frame.payload.size(), fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
-  TEST_ASSERT_TRUE(CountingLockGuard::constructionCount() > 0);
-  TEST_ASSERT_EQUAL_UINT(CountingLockGuard::constructionCount(),
-                         CountingLockGuard::destructionCount());
-}
-
-void test_receive_paths_do_not_progress_when_lock_is_not_acquired(void) {
-  RejectedTwoNodeFixture fixture(1, 2);
-  TestFrameSpec frame;
-  UanBusTestType<uint8_t,
-                 uint16_t,
-                 RejectingLock>::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  frame.source = 9;
-  frame.destination = 2;
-  frame.payload.assign({'n', 'o'});
-  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
-
-  fixture.bus.injectExternal(buildEncodedFrame(frame));
-
-  TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(0, fixture.second.bus.receive(result));
-
-  const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
-  TEST_ASSERT_FALSE(
-      fixture.second.bus.ingestReceivedByteFromIsr(encoded[0], 100U));
-}
-
 }  // namespace
 
 void run_uanbus_receive_tests() {
@@ -475,7 +353,4 @@ void run_uanbus_receive_tests() {
   RUN_TEST(test_isr_receive_ignores_self_echo_frames);
   RUN_TEST(test_isr_receive_ignores_wrong_destination);
   RUN_TEST(test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame);
-  RUN_TEST(test_custom_lock_provider_acquires_guard_for_foreground_receive_paths);
-  RUN_TEST(test_custom_lock_provider_acquires_guard_for_isr_receive_path);
-  RUN_TEST(test_receive_paths_do_not_progress_when_lock_is_not_acquired);
 }

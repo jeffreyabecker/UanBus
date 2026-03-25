@@ -6,52 +6,6 @@
 
 namespace {
 
-struct CountingLockGuard {
-  CountingLockGuard() { ++construction_count_; }
-  ~CountingLockGuard() { ++destruction_count_; }
-
-  bool acquired() const { return true; }
-
-  CountingLockGuard(const CountingLockGuard&) = delete;
-  CountingLockGuard& operator=(const CountingLockGuard&) = delete;
-  CountingLockGuard(CountingLockGuard&&) {}
-  CountingLockGuard& operator=(CountingLockGuard&&) = delete;
-
-  static void reset() {
-    construction_count_ = 0;
-    destruction_count_ = 0;
-  }
-
-  static size_t constructionCount() { return construction_count_; }
-  static size_t destructionCount() { return destruction_count_; }
-
-  static size_t construction_count_;
-  static size_t destruction_count_;
-};
-
-size_t CountingLockGuard::construction_count_ = 0;
-size_t CountingLockGuard::destruction_count_ = 0;
-
-struct CountingLock {
-  CountingLockGuard lock() { return CountingLockGuard(); }
-};
-
-struct RejectingLockGuard {
-  bool acquired() const { return false; }
-};
-
-struct RejectingLock {
-  RejectingLockGuard lock() { return RejectingLockGuard(); }
-};
-
-using GuardedChannelFixture = TwoNodeFixtureT<uint8_t,
-                       uint16_t,
-                       CountingLock>;
-
-using RejectedChannelFixture = TwoNodeFixtureT<uint8_t,
-                        uint16_t,
-                        RejectingLock>;
-
 bool bytesEqual(const uint8_t* left, const uint8_t* right, size_t size) {
   for (size_t index = 0; index < size; ++index) {
     if (left[index] != right[index]) {
@@ -205,35 +159,6 @@ void test_send_accepts_public_packet_view(void) {
   TEST_ASSERT_EQUAL_UINT8(0x34U, result.sequence);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
-}
-
-void test_custom_lock_provider_acquires_guard_for_transmit_paths(void) {
-  GuardedChannelFixture fixture(1, 2);
-  static const uint8_t direct_payload[] = {'t', 'x'};
-  UanBusTestType<uint8_t,
-                 uint16_t,
-                 CountingLock>::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  CountingLockGuard::reset();
-
-  TEST_ASSERT_TRUE(fixture.first.bus.send(2, direct_payload, sizeof(direct_payload)));
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(direct_payload), fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(direct_payload, output, sizeof(direct_payload));
-
-  TEST_ASSERT_TRUE(CountingLockGuard::constructionCount() > 0);
-  TEST_ASSERT_EQUAL_UINT(CountingLockGuard::constructionCount(),
-                         CountingLockGuard::destructionCount());
-}
-
-void test_transmit_paths_do_not_progress_when_lock_is_not_acquired(void) {
-  RejectedChannelFixture fixture(1, 2);
-  static const uint8_t payload[] = {'n', 'o'};
-
-  TEST_ASSERT_FALSE(fixture.first.bus.send(2, payload, sizeof(payload)));
-  TEST_ASSERT_EQUAL_UINT(0, fixture.bus.transmissions().size());
 }
 
 void test_sender_does_not_receive_its_own_wire_bytes_while_transmitting(void) {
@@ -501,8 +426,6 @@ void run_uanbus_channel_tests() {
   RUN_TEST(test_busy_receiver_during_backoff_prevents_immediate_transmit);
   RUN_TEST(test_partial_write_failure_returns_false_and_releases_driver);
   RUN_TEST(test_send_accepts_public_packet_view);
-  RUN_TEST(test_custom_lock_provider_acquires_guard_for_transmit_paths);
-  RUN_TEST(test_transmit_paths_do_not_progress_when_lock_is_not_acquired);
   RUN_TEST(test_sender_does_not_receive_its_own_wire_bytes_while_transmitting);
   RUN_TEST(test_simultaneous_writes_corrupt_shared_bus_bytes);
   RUN_TEST(test_staggered_writes_preserve_clean_prefix_and_tail_around_overlap);

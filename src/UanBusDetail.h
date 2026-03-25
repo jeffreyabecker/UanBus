@@ -8,25 +8,6 @@
 
 namespace uanbus_detail
 {
-    struct NoopLockGuard
-    {
-        NoopLockGuard() {}
-
-        ~NoopLockGuard() {}
-
-        bool acquired() const { return true; }
-
-        NoopLockGuard(const NoopLockGuard &) = delete;
-        NoopLockGuard &operator=(const NoopLockGuard &) = delete;
-        NoopLockGuard(NoopLockGuard &&) {}
-        NoopLockGuard &operator=(NoopLockGuard &&) = delete;
-    };
-
-    struct NoopLock
-    {
-        NoopLockGuard lock() { return NoopLockGuard(); }
-    };
-
     template <typename T, typename = void>
     struct HasSerialWrite : std::false_type
     {
@@ -137,40 +118,12 @@ namespace uanbus_detail
     {
     };
 
-    template <typename T, typename = void>
-    struct LockResultType
-    {
-    };
-
-    template <typename T>
-    struct LockResultType<T, std::void_t<decltype(std::declval<T &>().lock())>>
-    {
-        using type = decltype(std::declval<T &>().lock());
-    };
-
-    template <typename T, typename = void>
-    struct HasValidLockGuard : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasValidLockGuard<T, std::void_t<typename LockResultType<T>::type>>
-        : std::integral_constant<bool,
-                                 !std::is_void<typename LockResultType<T>::type>::value &&
-                                     !std::is_reference<typename LockResultType<T>::type>::value &&
-                                     std::is_destructible<typename LockResultType<T>::type>::value &&
-                                     std::is_same<bool,
-                                                  decltype(std::declval<const typename LockResultType<T>::type &>().acquired())>::value>
-    {
-    };
-
     template <typename TSerial,
               typename TGPIO,
               typename TIdentifier,
               size_t MTU,
               uint32_t SerialBaudRate,
-              typename TCrc,
-              typename TLock>
+              typename TCrc>
     struct IsValidUanBusConfig
         : std::integral_constant<
               bool,
@@ -189,8 +142,6 @@ namespace uanbus_detail
                   HasDelayMicroseconds<TGPIO>::value &&
                   HasRandomSeed<TGPIO>::value &&
                   HasRandom<TGPIO>::value &&
-                  std::is_default_constructible<TLock>::value &&
-                  HasValidLockGuard<TLock>::value &&
                   std::is_integral<TIdentifier>::value &&
                   std::is_unsigned<TIdentifier>::value &&
                   std::is_integral<TCrc>::value &&

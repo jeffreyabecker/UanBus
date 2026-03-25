@@ -190,15 +190,13 @@ class SimulatedBusSerial {
 using TestUanBusT = UanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t>;
 
 template <typename TIdentifier,
-          typename TCrc,
-          typename TLock = uanbus_detail::NoopLock>
+          typename TCrc>
 using UanBusTestType = UanBusT<115200,
                                SimulatedBusSerial,
                                TestGpio,
                                TIdentifier,
                                128,
-                               TCrc,
-                               TLock>;
+                               TCrc>;
 
 struct TestNode {
   SimulatedBusSerial serial;
@@ -206,7 +204,7 @@ struct TestNode {
 
   TestNode(SimulatedBus& shared_bus, uint8_t node_id, int driver_enable_pin)
       : serial(shared_bus, driver_enable_pin),
-        bus(node_id, serial, driver_enable_pin, TestGpio(driver_enable_pin)) {}
+        bus(node_id, serial, TestGpio(driver_enable_pin)) {}
 };
 
 class TwoNodeFixture {
@@ -285,23 +283,20 @@ class FourNodeFixture {
 };
 
 template <typename TIdentifier,
-          typename TCrc,
-          typename TLock = uanbus_detail::NoopLock>
+          typename TCrc>
 struct TestNodeT {
   SimulatedBusSerial serial;
   UanBusTestType<TIdentifier,
-                 TCrc,
-                 TLock>
+                 TCrc>
       bus;
 
   TestNodeT(SimulatedBus& shared_bus, TIdentifier node_id, int driver_enable_pin)
       : serial(shared_bus, driver_enable_pin),
-        bus(node_id, serial, driver_enable_pin, TestGpio(driver_enable_pin)) {}
+        bus(node_id, serial, TestGpio(driver_enable_pin)) {}
 };
 
 template <typename TIdentifier,
-          typename TCrc,
-          typename TLock = uanbus_detail::NoopLock>
+          typename TCrc>
 class TwoNodeFixtureT {
  public:
   TwoNodeFixtureT(TIdentifier first_id,
@@ -325,12 +320,10 @@ class TwoNodeFixtureT {
   TestFaultInjector faults;
   SimulatedBus bus;
   TestNodeT<TIdentifier,
-            TCrc,
-      TLock>
+      TCrc>
       first;
   TestNodeT<TIdentifier,
-            TCrc,
-      TLock>
+      TCrc>
       second;
 };
 

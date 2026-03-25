@@ -182,7 +182,7 @@ class SimulatedBusSerial {
   std::deque<uint8_t> received_;
 };
 
-typedef PanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t> TestPanBusT;
+using TestPanBusT = PanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t>;
 
 template <typename TIdentifier,
           typename TCrc,
@@ -352,7 +352,7 @@ class TwoNodeFixtureT {
 
 template <typename TValue>
 TValue readLittleEndianValue(const uint8_t* buffer) {
-  typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+  using UnsignedValue = typename std::make_unsigned<TValue>::type;
   UnsignedValue value = 0;
   for (size_t index = 0; index < sizeof(TValue); ++index) {
     value |= static_cast<UnsignedValue>(buffer[index]) << (index * 8U);

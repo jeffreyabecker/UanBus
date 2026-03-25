@@ -6,8 +6,9 @@
 
 namespace {
 
-typedef TwoNodeFixtureT<uint8_t, uint16_t, panbus_detail::DropOldestTxQueueFullPolicy>
-  DropOldestQueueFixture;
+using DropOldestQueueFixture = TwoNodeFixtureT<uint8_t,
+                                              uint16_t,
+                                              panbus_detail::DropOldestTxQueueFullPolicy>;
 
 struct CountingLockGuard {
   CountingLockGuard() { ++construction_count_; }
@@ -47,17 +48,15 @@ struct RejectingLock {
   RejectingLockGuard lock() { return RejectingLockGuard(); }
 };
 
-typedef TwoNodeFixtureT<uint8_t,
-                        uint16_t,
-                        panbus_detail::FailTxQueueFullPolicy,
-                        CountingLock>
-    GuardedChannelFixture;
+using GuardedChannelFixture = TwoNodeFixtureT<uint8_t,
+                       uint16_t,
+                       panbus_detail::FailTxQueueFullPolicy,
+                       CountingLock>;
 
-typedef TwoNodeFixtureT<uint8_t,
+using RejectedChannelFixture = TwoNodeFixtureT<uint8_t,
                         uint16_t,
                         panbus_detail::FailTxQueueFullPolicy,
-                        RejectingLock>
-    RejectedChannelFixture;
+                        RejectingLock>;
 
 bool bytesEqual(const uint8_t* left, const uint8_t* right, size_t size) {
   for (size_t index = 0; index < size; ++index) {

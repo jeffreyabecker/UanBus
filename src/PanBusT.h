@@ -35,9 +35,9 @@ public:
         MTU - (1 + 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t) + sizeof(TCrc));
     static constexpr TIdentifier BroadcastId =
         std::numeric_limits<TIdentifier>::max();
-    typedef TTxQueueFullPolicy TxQueueFullPolicy;
-    typedef TLock Lock;
-    typedef typename panbus_detail::LockResultType<Lock>::type LockGuard;
+    using TxQueueFullPolicy = TTxQueueFullPolicy;
+    using Lock = TLock;
+    using LockGuard = typename panbus_detail::LockResultType<Lock>::type;
 
     struct PacketView
     {
@@ -857,7 +857,7 @@ private:
                                         size_t &encoded_length,
                                         TValue value) const
     {
-        typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+        using UnsignedValue = typename std::make_unsigned<TValue>::type;
         UnsignedValue raw_value = static_cast<UnsignedValue>(value);
         for (size_t index = 0; index < sizeof(TValue); ++index)
         {
@@ -879,7 +879,7 @@ private:
                                         uint64_t &crc,
                                         TValue value) const
     {
-        typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+        using UnsignedValue = typename std::make_unsigned<TValue>::type;
         UnsignedValue raw_value = static_cast<UnsignedValue>(value);
         for (size_t index = 0; index < sizeof(TValue); ++index)
         {
@@ -937,7 +937,7 @@ private:
     template <typename TValue>
     static void writeLittleEndian(uint8_t *buffer, TValue value)
     {
-        typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+        using UnsignedValue = typename std::make_unsigned<TValue>::type;
         UnsignedValue raw_value = static_cast<UnsignedValue>(value);
         for (size_t index = 0; index < sizeof(TValue); ++index)
         {
@@ -949,7 +949,7 @@ private:
     template <typename TValue>
     static TValue readLittleEndian(const uint8_t *buffer)
     {
-        typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+        using UnsignedValue = typename std::make_unsigned<TValue>::type;
         UnsignedValue raw_value = 0;
         for (size_t index = 0; index < sizeof(TValue); ++index)
         {

@@ -19,10 +19,9 @@ namespace panbus_discovery
     class Directory
     {
     public:
-        typedef typename TBus::PacketView PacketView;
-        typedef typename std::remove_cv<
-            typename std::remove_reference<decltype(std::declval<PacketView &>().source)>::type>::type
-            Identifier;
+        using PacketView = typename TBus::PacketView;
+        using Identifier = typename std::remove_cv<
+            typename std::remove_reference<decltype(std::declval<PacketView &>().source)>::type>::type;
 
         struct DeviceInfo
         {

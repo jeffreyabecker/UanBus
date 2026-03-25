@@ -44,17 +44,15 @@ struct RejectingLock {
   RejectingLockGuard lock() { return RejectingLockGuard(); }
 };
 
-typedef TwoNodeFixtureT<uint8_t,
-                        uint16_t,
-                        panbus_detail::FailTxQueueFullPolicy,
-                        CountingLock>
-    GuardedTwoNodeFixture;
+using GuardedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
+                       uint16_t,
+                       panbus_detail::FailTxQueueFullPolicy,
+                       CountingLock>;
 
-typedef TwoNodeFixtureT<uint8_t,
+using RejectedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
                         uint16_t,
                         panbus_detail::FailTxQueueFullPolicy,
-                        RejectingLock>
-    RejectedTwoNodeFixture;
+                        RejectingLock>;
 
 std::vector<uint8_t> makeCorruptedWireFrame(const TestFrameSpec& frame) {
   std::vector<uint8_t> encoded = buildEncodedFrame(frame);

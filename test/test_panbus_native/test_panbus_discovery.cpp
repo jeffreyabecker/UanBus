@@ -4,7 +4,7 @@
 
 namespace {
 
-typedef panbus_discovery::Directory<TestPanBusT, 8> TestDiscoveryDirectory;
+using TestDiscoveryDirectory = panbus_discovery::Directory<TestPanBusT, 8>;
 
 void test_send_announcement_uses_discovery_payload(void) {
   TwoNodeFixture fixture;

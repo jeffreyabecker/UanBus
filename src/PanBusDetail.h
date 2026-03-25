@@ -204,7 +204,7 @@ namespace panbus_detail
     template <typename T>
     struct LockResultType<T, std::void_t<decltype(std::declval<T &>().lock())>>
     {
-        typedef decltype(std::declval<T &>().lock()) type;
+        using type = decltype(std::declval<T &>().lock());
     };
 
     template <typename T, typename = void>

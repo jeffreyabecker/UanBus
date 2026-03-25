@@ -83,7 +83,9 @@ void test_overlong_raw_frame_resets_receiver_and_allows_recovery(void) {
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
 
@@ -100,7 +102,9 @@ void test_stray_escape_byte_times_out_and_allows_recovery(void) {
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
 

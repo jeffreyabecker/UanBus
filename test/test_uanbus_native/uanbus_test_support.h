@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "UanBusDiscovery.h"
-#include "UanBusRingBuffer.h"
 #include "UanBusT.h"
 
 struct PinWriteEvent {
@@ -186,20 +185,14 @@ using TestUanBusT = UanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, 
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = uanbus_detail::FailTxQueueFullPolicy,
-          typename TLock = uanbus_detail::NoopLock,
-          size_t ReceiveQueueDepth = 2U,
-          size_t TransmitQueueDepth = 2U>
+          typename TLock = uanbus_detail::NoopLock>
 using UanBusTestType = UanBusT<115200,
                                SimulatedBusSerial,
                                TestGpio,
                                TIdentifier,
                                128,
                                TCrc,
-                               TTxQueueFullPolicy,
-                               TLock,
-                               ReceiveQueueDepth,
-                               TransmitQueueDepth>;
+                               TLock>;
 
 struct TestNode {
   SimulatedBusSerial serial;
@@ -287,18 +280,12 @@ class FourNodeFixture {
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = uanbus_detail::FailTxQueueFullPolicy,
-          typename TLock = uanbus_detail::NoopLock,
-          size_t ReceiveQueueDepth = 2U,
-          size_t TransmitQueueDepth = 2U>
+          typename TLock = uanbus_detail::NoopLock>
 struct TestNodeT {
   SimulatedBusSerial serial;
   UanBusTestType<TIdentifier,
                  TCrc,
-                 TTxQueueFullPolicy,
-                 TLock,
-                 ReceiveQueueDepth,
-                 TransmitQueueDepth>
+                 TLock>
       bus;
 
   TestNodeT(SimulatedBus& shared_bus, TIdentifier node_id, int driver_enable_pin)
@@ -308,10 +295,7 @@ struct TestNodeT {
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = uanbus_detail::FailTxQueueFullPolicy,
-          typename TLock = uanbus_detail::NoopLock,
-          size_t ReceiveQueueDepth = 2U,
-          size_t TransmitQueueDepth = 2U>
+          typename TLock = uanbus_detail::NoopLock>
 class TwoNodeFixtureT {
  public:
   TwoNodeFixtureT(TIdentifier first_id,
@@ -336,17 +320,11 @@ class TwoNodeFixtureT {
   SimulatedBus bus;
   TestNodeT<TIdentifier,
             TCrc,
-            TTxQueueFullPolicy,
-            TLock,
-            ReceiveQueueDepth,
-            TransmitQueueDepth>
+      TLock>
       first;
   TestNodeT<TIdentifier,
             TCrc,
-            TTxQueueFullPolicy,
-            TLock,
-            ReceiveQueueDepth,
-            TransmitQueueDepth>
+      TLock>
       second;
 };
 
@@ -425,4 +403,3 @@ void run_uanbus_receive_tests();
 void run_uanbus_channel_tests();
 void run_uanbus_format_tests();
 void run_uanbus_discovery_tests();
-void run_uanbus_ring_buffer_tests();

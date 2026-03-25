@@ -62,7 +62,9 @@ void loop()
 
   UanBus::PacketView packet;
   uint8_t payload[UanBus::MaxPayloadSize];
-  if (Network.receive(packet, payload))
+  packet.payload = payload;
+  packet.length = sizeof(payload);
+  if (Network.receive(packet) != 0)
   {
     if (Discovery.handlePacket(Network, packet, static_cast<uint32_t>(now_ms)))
     {

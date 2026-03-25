@@ -11,7 +11,7 @@ Use this mode when the serial adapter is only read from foreground code.
 - Construct `UanBusT` normally.
 - Call `poll()` regularly from the foreground loop.
 - Read inbound packets with `available()` and `receive(...)`.
-- Send immediately with `send(...)` or queue outbound packets with `queueSend(...)` plus `flushQueuedSend()`.
+- Send immediately with `send(...)`.
 
 In this mode, `poll()` is responsible for draining `serial_`, progressing receive framing, and handling receive timeout expiry.
 
@@ -26,8 +26,7 @@ Use this mode when an interrupt handler or equivalent byte callback receives the
 Foreground `poll()` is still needed to:
 
 - expire an incomplete frame when the receive timeout elapses
-- close the current receive admission window after queued packets become pending
-- continue normal queued transmit progression and carrier-sense behavior
+- drain foreground-owned serial input when polling is the active receive path
 
 ### Important Restriction: Do Not Double-Feed Receive Bytes
 
@@ -40,23 +39,23 @@ That means the platform integration must choose one receive source for each byte
 
 Using both paths for the same physical bytes will duplicate input and corrupt framing state.
 
-## Receive Queue Behavior
+## Receive Buffer Behavior
 
-The receive side stores completed raw frames in an internal queue of depth `ReceiveQueueDepth`.
+The receive side uses a single internal raw-frame buffer.
 
-Default:
+The same storage serves two roles:
 
-- `ReceiveQueueDepth = 2`
+- assembling the current inbound frame
+- retaining one completed frame until foreground code consumes it with `receive(...)`
 
-Current admission behavior is intentionally conservative:
+Current admission behavior is intentionally strict:
 
-- a new admission window opens only when the receive queue is empty
-- during one active drain/burst, up to `ReceiveQueueDepth` frames may be admitted
-- once at least one completed frame is pending, later frame starts are rejected until foreground code drains the queue back to empty
+- if no packet is pending, a new frame delimiter starts a fresh receive attempt
+- once one completed frame is pending, later frame starts are ignored until foreground code drains the buffer with `receive(...)`
 
 Practical consequence:
 
-- the queue is sized for short bursts, not indefinite background accumulation
+- the transport retains at most one completed inbound packet at a time
 
 ### Receive Failure Modes
 
@@ -66,7 +65,7 @@ Practical consequence:
 - Wrong destination: dropped during packet decode
 - Self-echo frame: dropped during packet decode
 - Timeout on incomplete frame: dropped
-- Receive queue saturation: additional frames beyond the current admission window are dropped
+- Pending packet not yet drained: later frames are dropped until foreground code calls `receive(...)`
 
 ### Receive API Notes
 
@@ -76,24 +75,16 @@ Practical consequence:
 - `packet.length` remains the full decoded payload length even when the caller buffer is smaller
 - `packet.sequence == UanBusT::NoSequence` means no application sequence number was assigned
 
-## Transmit Queue Behavior
+## Direct Transmit Behavior
 
-The transmit side stores outbound `Packet` objects in an internal queue of depth `TransmitQueueDepth`.
+There is no internal transmit queue.
 
-Default:
-
-- `TransmitQueueDepth = 2`
-
-`queueSend(...)` only stages outbound work. `flushQueuedSend()` attempts to transmit the current queue head.
-
-### Transmit Ordering
-
-- queued frames are flushed in FIFO order
-- a queued tail remains pending until earlier queued frames are flushed or discarded
+- `send(...)` attempts carrier-sense, backoff, and frame transmission immediately.
+- `send(PacketView)` copies the caller-provided packet view into a temporary owned packet before encoding.
 
 ### Carrier Sense, Idle Window, Backoff, And Retry
 
-Queued flush uses the same channel-access logic as direct `send(...)`:
+Direct transmit uses:
 
 - idle-window detection
 - randomized backoff
@@ -102,31 +93,25 @@ Queued flush uses the same channel-access logic as direct `send(...)`:
 
 ### Transmit Failure Modes
 
-- `queueSend(...)` returns `false` if packet construction fails
-- `queueSend(...)` returns `false` when the queue is full under the default fail-immediately policy
-- alternate queue-full policies can be supplied via the `TTxQueueFullPolicy` template parameter
-- `flushQueuedSend()` returns `false` when the queue is empty
-- `flushQueuedSend()` returns `false` when the attempted transmission fails
-- on a failed queued flush, the current queue head is discarded and the next queued packet, if any, remains pending
+- `send(...)` returns `false` if packet construction fails
+- `send(...)` returns `false` if the channel never becomes idle within the configured timeout
+- `send(...)` returns `false` if a retry attempt is interrupted often enough to exhaust the retry budget
 - a partial serial write is treated as a failed transmission and the driver-enable pin is released before returning
 
 ## Sizing Guidance
 
-When choosing queue depths, size for the worst burst you intend to tolerate without immediate foreground service.
+This simplified transport has one fixed-capacity inbound buffer sized by `MTU`.
 
-- Increase `ReceiveQueueDepth` when short inbound bursts may legitimately arrive before the foreground loop can drain them.
-- Increase `TransmitQueueDepth` when multiple producers may enqueue work before the application gets a chance to flush.
-- Keep in mind that deeper queues increase per-instance memory usage because both RX and TX queues store fixed-capacity packet/frame objects.
+- If the application must tolerate bursts while foreground code is busy, it now has to drain more aggressively or add buffering above `UanBusT`.
+- The simplification reduces per-instance memory use, but it also removes the ability to retain multiple completed inbound frames or staged outbound work.
 
-For the default template parameters:
+Public defaults:
 
-- RX queue depth: `2`
-- TX queue depth: `2`
 - unset sequence byte: `0`
 
 ## Concurrency Summary
 
-- Foreground code owns serial polling, `send(...)`, `queueSend(...)`, `flushQueuedSend()`, `available()`, and `receive(...)`.
+- Foreground code owns serial polling, `send(...)`, `available()`, and `receive(...)`.
 - ISR-facing code may call `ingestReceivedByteFromIsr(...)`.
-- Shared RX state and queued TX mutation are serialized through the configured lock guard.
+- Shared RX state and direct transmit entry points are serialized through the configured lock guard.
 - The default lock is a no-op; platforms with true ISR/foreground concurrency should provide a real lock strategy.

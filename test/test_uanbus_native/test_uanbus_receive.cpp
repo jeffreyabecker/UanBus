@@ -46,12 +46,10 @@ struct RejectingLock {
 
 using GuardedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
                        uint16_t,
-                       uanbus_detail::FailTxQueueFullPolicy,
                        CountingLock>;
 
 using RejectedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
                         uint16_t,
-                        uanbus_detail::FailTxQueueFullPolicy,
                         RejectingLock>;
 
 std::vector<uint8_t> makeCorruptedWireFrame(const TestFrameSpec& frame) {
@@ -70,7 +68,9 @@ void test_zero_length_payload_frame_is_received(void) {
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, placeholder, 0));
   fixture.second.bus.poll();
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output, 0));
+  result.payload = output;
+  result.length = 0;
+  TEST_ASSERT_EQUAL_UINT(0, fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(0, result.length);
 }
 
@@ -86,7 +86,9 @@ void test_maximum_payload_round_trip(void) {
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload.data(), payload.size()));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(payload.size()), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output.data(), output.size()));
+  result.payload = output.data();
+  result.length = output.size();
+  TEST_ASSERT_EQUAL_UINT(payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(payload.size(), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload.data(), output.data(), payload.size());
 }
@@ -98,7 +100,9 @@ void test_escaped_payload_bytes_round_trip(void) {
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
 
@@ -118,7 +122,9 @@ void test_receive_recovers_after_timeout_from_truncated_frame(void) {
   fixture.second.bus.poll();
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, second_payload, sizeof(second_payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
 }
 
@@ -150,11 +156,13 @@ void test_poll_only_receive_progression_handles_bytewise_arrival(void) {
 
   fixture.advance(100U);
   TEST_ASSERT_EQUAL_INT(4, fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(frame.payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
 }
 
-void test_multiple_frames_in_one_serial_drain_are_received_one_by_one(void) {
+void test_multiple_frames_in_one_serial_drain_keep_only_first_pending_packet(void) {
   TwoNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
@@ -181,18 +189,16 @@ void test_multiple_frames_in_one_serial_drain_are_received_one_by_one(void) {
   fixture.bus.injectExternal(encoded);
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(first_frame.payload.size()), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(first_frame.payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(first_frame.payload.size(), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(first_frame.payload.data(), output, first_frame.payload.size());
 
-  memset(output, 0, sizeof(output));
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(second_frame.payload.size()), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(second_frame.payload.size(), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_frame.payload.data(), output, second_frame.payload.size());
+  TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 }
 
-void test_receive_queue_saturation_drops_frames_beyond_capacity(void) {
+void test_receive_buffer_drops_frames_while_packet_is_pending(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'1'};
   static const uint8_t second_payload[] = {'2'};
@@ -205,15 +211,11 @@ void test_receive_queue_saturation_drops_frames_beyond_capacity(void) {
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, third_payload, sizeof(third_payload)));
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(first_payload)), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
-
-  memset(output, 0, sizeof(output));
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(second_payload)), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
 
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 }
@@ -237,7 +239,9 @@ void test_external_byte_ingest_accepts_one_byte_at_a_time(void) {
 
   TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByte(encoded.back()));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(frame.payload.size()), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(frame.payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(frame.payload.size(), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
 }
@@ -260,7 +264,9 @@ void test_isr_byte_ingest_accepts_one_byte_at_a_time(void) {
   }
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(frame.payload.size()), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(frame.payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(frame.payload.size(), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
 }
@@ -300,7 +306,9 @@ void test_isr_receive_recovers_after_timeout_from_truncated_frame(void) {
   }
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(valid_frame.payload.size()), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(valid_frame.payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(valid_frame.payload.data(), output, valid_frame.payload.size());
 }
 
@@ -368,7 +376,9 @@ void test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame(void) {
   fixture.advance(1500U);
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(valid_frame.payload.size()), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(valid_frame.payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(valid_frame.payload.size(), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(valid_frame.payload.data(), output, valid_frame.payload.size());
 }
@@ -378,7 +388,6 @@ void test_custom_lock_provider_acquires_guard_for_foreground_receive_paths(void)
   static const uint8_t payload[] = {'l', 'o', 'c', 'k'};
   UanBusTestType<uint8_t,
                  uint16_t,
-                 uanbus_detail::FailTxQueueFullPolicy,
                  CountingLock>::PacketView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
@@ -386,7 +395,9 @@ void test_custom_lock_provider_acquires_guard_for_foreground_receive_paths(void)
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(payload)), fixture.second.bus.available());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
   TEST_ASSERT_TRUE(CountingLockGuard::constructionCount() > 0);
   TEST_ASSERT_EQUAL_UINT(CountingLockGuard::constructionCount(),
@@ -398,7 +409,6 @@ void test_custom_lock_provider_acquires_guard_for_isr_receive_path(void) {
   TestFrameSpec frame;
   UanBusTestType<uint8_t,
                  uint16_t,
-                 uanbus_detail::FailTxQueueFullPolicy,
                  CountingLock>::PacketView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
@@ -415,7 +425,9 @@ void test_custom_lock_provider_acquires_guard_for_isr_receive_path(void) {
         encoded[index], static_cast<uint32_t>((index + 1U) * 75U)));
   }
 
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(frame.payload.size(), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
   TEST_ASSERT_TRUE(CountingLockGuard::constructionCount() > 0);
   TEST_ASSERT_EQUAL_UINT(CountingLockGuard::constructionCount(),
@@ -427,7 +439,6 @@ void test_receive_paths_do_not_progress_when_lock_is_not_acquired(void) {
   TestFrameSpec frame;
   UanBusTestType<uint8_t,
                  uint16_t,
-                 uanbus_detail::FailTxQueueFullPolicy,
                  RejectingLock>::PacketView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
@@ -439,7 +450,9 @@ void test_receive_paths_do_not_progress_when_lock_is_not_acquired(void) {
   fixture.bus.injectExternal(buildEncodedFrame(frame));
 
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
-  TEST_ASSERT_FALSE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(0, fixture.second.bus.receive(result));
 
   const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
   TEST_ASSERT_FALSE(
@@ -454,8 +467,8 @@ void run_uanbus_receive_tests() {
   RUN_TEST(test_escaped_payload_bytes_round_trip);
   RUN_TEST(test_receive_recovers_after_timeout_from_truncated_frame);
   RUN_TEST(test_poll_only_receive_progression_handles_bytewise_arrival);
-  RUN_TEST(test_multiple_frames_in_one_serial_drain_are_received_one_by_one);
-  RUN_TEST(test_receive_queue_saturation_drops_frames_beyond_capacity);
+  RUN_TEST(test_multiple_frames_in_one_serial_drain_keep_only_first_pending_packet);
+  RUN_TEST(test_receive_buffer_drops_frames_while_packet_is_pending);
   RUN_TEST(test_external_byte_ingest_accepts_one_byte_at_a_time);
   RUN_TEST(test_isr_byte_ingest_accepts_one_byte_at_a_time);
   RUN_TEST(test_isr_receive_recovers_after_timeout_from_truncated_frame);

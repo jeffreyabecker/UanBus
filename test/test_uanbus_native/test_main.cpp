@@ -15,6 +15,5 @@ int main(int, char**) {
   run_uanbus_channel_tests();
   run_uanbus_format_tests();
   run_uanbus_discovery_tests();
-  run_uanbus_ring_buffer_tests();
   return UNITY_END();
 }

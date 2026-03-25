@@ -6,10 +6,6 @@
 
 namespace {
 
-using DropOldestQueueFixture = TwoNodeFixtureT<uint8_t,
-                                              uint16_t,
-                                              uanbus_detail::DropOldestTxQueueFullPolicy>;
-
 struct CountingLockGuard {
   CountingLockGuard() { ++construction_count_; }
   ~CountingLockGuard() { ++destruction_count_; }
@@ -50,12 +46,10 @@ struct RejectingLock {
 
 using GuardedChannelFixture = TwoNodeFixtureT<uint8_t,
                        uint16_t,
-                       uanbus_detail::FailTxQueueFullPolicy,
                        CountingLock>;
 
 using RejectedChannelFixture = TwoNodeFixtureT<uint8_t,
                         uint16_t,
-                        uanbus_detail::FailTxQueueFullPolicy,
                         RejectingLock>;
 
 bool bytesEqual(const uint8_t* left, const uint8_t* right, size_t size) {
@@ -189,60 +183,7 @@ void test_partial_write_failure_returns_false_and_releases_driver(void) {
   TEST_ASSERT_EQUAL_INT(0, TestRuntime::pinHistory().back().value);
 }
 
-void test_queue_send_flushes_one_encoded_frame(void) {
-  TwoNodeFixture fixture;
-  static const uint8_t payload[] = {'q', 'u', 'e', 'u', 'e'};
-  TestUanBusT::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
-  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_EQUAL_UINT(0, fixture.first.bus.queuedSendCount());
-
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
-}
-
-void test_queued_frames_flush_in_fifo_order_and_keep_echo_with_pending_tail(void) {
-  TwoNodeFixture fixture;
-  static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
-  static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
-  TestUanBusT::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-  TestFrameSpec expected_first_frame;
-
-  expected_first_frame.source = 1;
-  expected_first_frame.destination = 2;
-  expected_first_frame.payload.assign(first_payload, first_payload + sizeof(first_payload));
-  expected_first_frame.declared_length = static_cast<uint16_t>(expected_first_frame.payload.size());
-
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, second_payload, sizeof(second_payload)));
-  TEST_ASSERT_EQUAL_UINT(2, fixture.first.bus.queuedSendCount());
-
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
-
-  const std::vector<uint8_t> sender_wire = readAllSerialBytes(fixture.first.serial);
-  const std::vector<uint8_t> expected_first_wire = buildEncodedFrame(expected_first_frame);
-  TEST_ASSERT_EQUAL_UINT(expected_first_wire.size(), sender_wire.size());
-  TEST_ASSERT_TRUE(bytesEqual(expected_first_wire.data(), sender_wire.data(), sender_wire.size()));
-
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
-
-  memset(output, 0, sizeof(output));
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_EQUAL_UINT(0, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
-}
-
-void test_queue_send_accepts_public_packet_type(void) {
+void test_send_accepts_public_packet_view(void) {
   TwoNodeFixture fixture;
   TestUanBusT::PacketView packet = {};
   TestUanBusT::PacketView result;
@@ -255,10 +196,10 @@ void test_queue_send_accepts_public_packet_type(void) {
   packet.length = sizeof(payload);
   packet.payload = payload;
 
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(packet));
-  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_TRUE(fixture.first.bus.send(packet));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(1, result.source);
   TEST_ASSERT_EQUAL_UINT(2, result.destination);
   TEST_ASSERT_EQUAL_UINT8(0x34U, result.sequence);
@@ -266,123 +207,20 @@ void test_queue_send_accepts_public_packet_type(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
 
-void test_queue_send_fails_when_frame_queue_is_full(void) {
-  TwoNodeFixture fixture;
-  static const uint8_t payload[] = {'f'};
-
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
-  TEST_ASSERT_FALSE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
-  TEST_ASSERT_EQUAL_UINT(2, fixture.first.bus.queuedSendCount());
-}
-
-void test_queue_send_can_use_drop_oldest_full_policy(void) {
-  DropOldestQueueFixture fixture(1, 2);
-  static const uint8_t first_payload[] = {'o', 'l', 'd'};
-  static const uint8_t second_payload[] = {'m', 'i', 'd'};
-  static const uint8_t third_payload[] = {'n', 'e', 'w'};
-  UanBusTestType<uint8_t, uint16_t, uanbus_detail::DropOldestTxQueueFullPolicy>::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, second_payload, sizeof(second_payload)));
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, third_payload, sizeof(third_payload)));
-  TEST_ASSERT_EQUAL_UINT(2, fixture.first.bus.queuedSendCount());
-
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
-
-  memset(output, 0, sizeof(output));
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(third_payload, output, sizeof(third_payload));
-}
-
-void test_queued_flush_retries_after_backoff_and_preserves_following_frame(void) {
-  TwoNodeFixture fixture;
-  static const uint8_t first_payload[] = {'r', 'e', 't', 'r', 'y'};
-  static const uint8_t second_payload[] = {'n', 'e', 'x', 't'};
-  const std::vector<uint8_t> noise = makeNoiseFrame();
-  TestUanBusT::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, second_payload, sizeof(second_payload)));
-
-  TestRuntime::queueRandom(1);
-  TestRuntime::queueRandom(0);
-  scheduleExternalInjection(fixture.bus, 500U, noise);
-
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_EQUAL_UINT(2, fixture.bus.transmissions().size());
-  TEST_ASSERT_EQUAL_UINT(static_cast<size_t>(-1), fixture.bus.transmissions()[0].sender_index);
-  TEST_ASSERT_EQUAL_UINT(fixture.first.serial.endpointIndex(), fixture.bus.transmissions()[1].sender_index);
-
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
-
-  memset(output, 0, sizeof(output));
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_EQUAL_UINT(0, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
-}
-
-void test_queued_flush_partial_write_discards_failed_frame_and_keeps_tail(void) {
-  TwoNodeFixture fixture;
-  static const uint8_t first_payload[] = {'b', 'a', 'd'};
-  static const uint8_t second_payload[] = {'g', 'o', 'o', 'd'};
-  TestUanBusT::PacketView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, second_payload, sizeof(second_payload)));
-  TEST_ASSERT_EQUAL_UINT(2, fixture.first.bus.queuedSendCount());
-
-  fixture.faults.limitWriteResult(1);
-  fixture.faults.truncateDelivery(1);
-
-  TEST_ASSERT_FALSE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
-  TEST_ASSERT_FALSE(TestRuntime::pinHistory().empty());
-  TEST_ASSERT_EQUAL_INT(7, TestRuntime::pinHistory().back().pin);
-  TEST_ASSERT_EQUAL_INT(0, TestRuntime::pinHistory().back().value);
-
-  fixture.faults.reset();
-
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_EQUAL_UINT(0, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
-}
-
 void test_custom_lock_provider_acquires_guard_for_transmit_paths(void) {
   GuardedChannelFixture fixture(1, 2);
-  static const uint8_t queued_payload[] = {'q', 'u', 'e'};
   static const uint8_t direct_payload[] = {'t', 'x'};
   UanBusTestType<uint8_t,
                  uint16_t,
-                 uanbus_detail::FailTxQueueFullPolicy,
                  CountingLock>::PacketView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   CountingLockGuard::reset();
 
-  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, queued_payload, sizeof(queued_payload)));
-  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(queued_payload, output, sizeof(queued_payload));
-
-  memset(output, 0, sizeof(output));
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, direct_payload, sizeof(direct_payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(direct_payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(direct_payload, output, sizeof(direct_payload));
 
   TEST_ASSERT_TRUE(CountingLockGuard::constructionCount() > 0);
@@ -394,9 +232,6 @@ void test_transmit_paths_do_not_progress_when_lock_is_not_acquired(void) {
   RejectedChannelFixture fixture(1, 2);
   static const uint8_t payload[] = {'n', 'o'};
 
-  TEST_ASSERT_FALSE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
-  TEST_ASSERT_EQUAL_UINT(0, fixture.first.bus.queuedSendCount());
-  TEST_ASSERT_FALSE(fixture.first.bus.flushQueuedSend());
   TEST_ASSERT_FALSE(fixture.first.bus.send(2, payload, sizeof(payload)));
   TEST_ASSERT_EQUAL_UINT(0, fixture.bus.transmissions().size());
 }
@@ -565,12 +400,14 @@ void test_next_valid_delimiter_recovers_after_offset_collision(void) {
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(3, recovery_payload, sizeof(recovery_payload)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(recovery_payload)), fixture.third.bus.available());
-  TEST_ASSERT_TRUE(fixture.third.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(recovery_payload), fixture.third.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(sizeof(recovery_payload), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(recovery_payload, output, sizeof(recovery_payload));
 }
 
-void test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time(void) {
+void test_overlapping_transmit_attempts_keep_only_first_pending_packet(void) {
   ThreeNodeFixture fixture;
   static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
   static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
@@ -595,15 +432,13 @@ void test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time(vo
   TEST_ASSERT_TRUE(fixture.bus.transmissions()[1].time_us > fixture.bus.transmissions()[0].time_us);
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(first_payload)), fixture.third.bus.available());
-  TEST_ASSERT_TRUE(fixture.third.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), fixture.third.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
 
-  memset(output, 0, sizeof(output));
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(second_payload)), fixture.third.bus.available());
-  TEST_ASSERT_TRUE(fixture.third.bus.receive(result, output));
-  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
+  TEST_ASSERT_EQUAL_INT(0, fixture.third.bus.available());
 }
 
 void test_three_contending_senders_serialize_without_duplicate_delivery(void) {
@@ -673,13 +508,7 @@ void run_uanbus_channel_tests() {
   RUN_TEST(test_backoff_growth_uses_expected_contention_windows);
   RUN_TEST(test_busy_receiver_during_backoff_prevents_immediate_transmit);
   RUN_TEST(test_partial_write_failure_returns_false_and_releases_driver);
-  RUN_TEST(test_queue_send_flushes_one_encoded_frame);
-  RUN_TEST(test_queued_frames_flush_in_fifo_order_and_keep_echo_with_pending_tail);
-  RUN_TEST(test_queue_send_accepts_public_packet_type);
-  RUN_TEST(test_queue_send_fails_when_frame_queue_is_full);
-  RUN_TEST(test_queue_send_can_use_drop_oldest_full_policy);
-  RUN_TEST(test_queued_flush_retries_after_backoff_and_preserves_following_frame);
-  RUN_TEST(test_queued_flush_partial_write_discards_failed_frame_and_keeps_tail);
+  RUN_TEST(test_send_accepts_public_packet_view);
   RUN_TEST(test_custom_lock_provider_acquires_guard_for_transmit_paths);
   RUN_TEST(test_transmit_paths_do_not_progress_when_lock_is_not_acquired);
   RUN_TEST(test_sender_serial_receives_its_own_wire_bytes);
@@ -688,6 +517,6 @@ void run_uanbus_channel_tests() {
   RUN_TEST(test_colliding_sender_view_is_rewritten_to_match_bus_overlap);
   RUN_TEST(test_collided_valid_frames_do_not_decode_into_a_packet);
   RUN_TEST(test_next_valid_delimiter_recovers_after_offset_collision);
-  RUN_TEST(test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time);
+  RUN_TEST(test_overlapping_transmit_attempts_keep_only_first_pending_packet);
   RUN_TEST(test_three_contending_senders_serialize_without_duplicate_delivery);
 }

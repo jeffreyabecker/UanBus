@@ -15,7 +15,7 @@ The transport preserves this byte end-to-end, but does not interpret it. Sequenc
 ## Current Usage
 
 - Discovery messages currently send with `NoSequence`.
-- Application payloads may opt in to sequencing by passing a non-zero value to `send(...)` or `queueSend(...)`, or by setting `Packet::sequence` or `PacketView::sequence`.
+- Application payloads may opt in to sequencing by passing a non-zero value to `send(...)`, or by setting `Packet::sequence` or `PacketView::sequence`.
 
 ## API Surface
 

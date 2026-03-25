@@ -27,30 +27,6 @@ namespace uanbus_detail
         NoopLockGuard lock() { return NoopLockGuard(); }
     };
 
-    struct FailTxQueueFullPolicy
-    {
-        template <typename TQueue, typename TFrame>
-        static bool onFull(TQueue &, const TFrame &)
-        {
-            return false;
-        }
-    };
-
-    struct DropOldestTxQueueFullPolicy
-    {
-        template <typename TQueue, typename TFrame>
-        static bool onFull(TQueue &queue, const TFrame &frame)
-        {
-            TFrame dropped_frame;
-            if (!queue.pop(dropped_frame))
-            {
-                return false;
-            }
-
-            return queue.push(frame);
-        }
-    };
-
     template <typename T, typename = void>
     struct HasSerialWrite : std::false_type
     {

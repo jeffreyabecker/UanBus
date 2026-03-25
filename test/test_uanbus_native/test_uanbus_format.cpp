@@ -27,7 +27,9 @@ void test_uint16_identifier_round_trip_preserves_addressing(void) {
   uint8_t output[UanBusTestType<uint16_t, uint16_t>::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(0x2222U, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_HEX16(0x1111U, result.source);
   TEST_ASSERT_EQUAL_HEX16(0x2222U, result.destination);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
@@ -40,7 +42,9 @@ void test_uint32_identifier_round_trip_preserves_addressing(void) {
   uint8_t output[UanBusTestType<uint32_t, uint16_t>::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(0xA0B0C0D0UL, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_HEX32(0x01020304UL, result.source);
   TEST_ASSERT_EQUAL_HEX32(0xA0B0C0D0UL, result.destination);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
@@ -67,7 +71,9 @@ void test_uint8_crc_round_trip_succeeds(void) {
   uint8_t output[UanBusTestType<uint8_t, uint8_t>::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(0x22U, payload, sizeof(payload)));
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  result.payload = output;
+  result.length = sizeof(output);
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
 

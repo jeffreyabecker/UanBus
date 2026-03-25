@@ -1,6 +1,6 @@
 # Test Backlog
 
-This backlog is focused on fully vetting `PanBusT`, with extra attention on collision handling and data corruption.
+This backlog is focused on fully vetting `UanBusT`, with extra attention on collision handling and data corruption.
 
 ## Existing Coverage
 

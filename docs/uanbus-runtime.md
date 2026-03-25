@@ -1,6 +1,6 @@
-# PanBus Runtime Notes
+# UanBus Runtime Notes
 
-This note documents the current runtime contract for `PanBusT`, especially when mixing foreground polling with ISR-fed receive capture.
+This note documents the current runtime contract for `UanBusT`, especially when mixing foreground polling with ISR-fed receive capture.
 
 ## Call Patterns
 
@@ -8,7 +8,7 @@ This note documents the current runtime contract for `PanBusT`, especially when 
 
 Use this mode when the serial adapter is only read from foreground code.
 
-- Construct `PanBusT` normally.
+- Construct `UanBusT` normally.
 - Call `poll()` regularly from the foreground loop.
 - Read inbound packets with `available()` and `receive(...)`.
 - Send immediately with `send(...)` or queue outbound packets with `queueSend(...)` plus `flushQueuedSend()`.
@@ -74,7 +74,7 @@ Practical consequence:
 - `receive(packet, buffer, capacity)` returns `true` when a packet is available
 - if `capacity < packet.length`, `receive(...)` copies only the prefix that fits
 - `packet.length` remains the full decoded payload length even when the caller buffer is smaller
-- `packet.sequence == PanBusT::NoSequence` means no application sequence number was assigned
+- `packet.sequence == UanBusT::NoSequence` means no application sequence number was assigned
 
 ## Transmit Queue Behavior
 

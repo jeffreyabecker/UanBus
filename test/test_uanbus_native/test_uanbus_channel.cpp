@@ -2,13 +2,13 @@
 
 #include <vector>
 
-#include "panbus_test_support.h"
+#include "uanbus_test_support.h"
 
 namespace {
 
 using DropOldestQueueFixture = TwoNodeFixtureT<uint8_t,
                                               uint16_t,
-                                              panbus_detail::DropOldestTxQueueFullPolicy>;
+                                              uanbus_detail::DropOldestTxQueueFullPolicy>;
 
 struct CountingLockGuard {
   CountingLockGuard() { ++construction_count_; }
@@ -50,12 +50,12 @@ struct RejectingLock {
 
 using GuardedChannelFixture = TwoNodeFixtureT<uint8_t,
                        uint16_t,
-                       panbus_detail::FailTxQueueFullPolicy,
+                       uanbus_detail::FailTxQueueFullPolicy,
                        CountingLock>;
 
 using RejectedChannelFixture = TwoNodeFixtureT<uint8_t,
                         uint16_t,
-                        panbus_detail::FailTxQueueFullPolicy,
+                        uanbus_detail::FailTxQueueFullPolicy,
                         RejectingLock>;
 
 bool bytesEqual(const uint8_t* left, const uint8_t* right, size_t size) {
@@ -192,8 +192,8 @@ void test_partial_write_failure_returns_false_and_releases_driver(void) {
 void test_queue_send_flushes_one_encoded_frame(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'q', 'u', 'e', 'u', 'e'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
   TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
@@ -209,8 +209,8 @@ void test_queued_frames_flush_in_fifo_order_and_keep_echo_with_pending_tail(void
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
   static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   TestFrameSpec expected_first_frame;
 
   expected_first_frame.source = 1;
@@ -244,9 +244,9 @@ void test_queued_frames_flush_in_fifo_order_and_keep_echo_with_pending_tail(void
 
 void test_queue_send_accepts_public_packet_type(void) {
   TwoNodeFixture fixture;
-  TestPanBusT::PacketView packet = {};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView packet = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'p', 'k', 't'};
 
   packet.source = 99;
@@ -281,8 +281,8 @@ void test_queue_send_can_use_drop_oldest_full_policy(void) {
   static const uint8_t first_payload[] = {'o', 'l', 'd'};
   static const uint8_t second_payload[] = {'m', 'i', 'd'};
   static const uint8_t third_payload[] = {'n', 'e', 'w'};
-  PanBusTestType<uint8_t, uint16_t, panbus_detail::DropOldestTxQueueFullPolicy>::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  UanBusTestType<uint8_t, uint16_t, uanbus_detail::DropOldestTxQueueFullPolicy>::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, second_payload, sizeof(second_payload)));
@@ -304,8 +304,8 @@ void test_queued_flush_retries_after_backoff_and_preserves_following_frame(void)
   static const uint8_t first_payload[] = {'r', 'e', 't', 'r', 'y'};
   static const uint8_t second_payload[] = {'n', 'e', 'x', 't'};
   const std::vector<uint8_t> noise = makeNoiseFrame();
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, second_payload, sizeof(second_payload)));
@@ -336,8 +336,8 @@ void test_queued_flush_partial_write_discards_failed_frame_and_keeps_tail(void) 
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'b', 'a', 'd'};
   static const uint8_t second_payload[] = {'g', 'o', 'o', 'd'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, second_payload, sizeof(second_payload)));
@@ -366,11 +366,11 @@ void test_custom_lock_provider_acquires_guard_for_transmit_paths(void) {
   GuardedChannelFixture fixture(1, 2);
   static const uint8_t queued_payload[] = {'q', 'u', 'e'};
   static const uint8_t direct_payload[] = {'t', 'x'};
-  PanBusTestType<uint8_t,
+  UanBusTestType<uint8_t,
                  uint16_t,
-                 panbus_detail::FailTxQueueFullPolicy,
+                 uanbus_detail::FailTxQueueFullPolicy,
                  CountingLock>::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   CountingLockGuard::reset();
 
@@ -533,8 +533,8 @@ void test_next_valid_delimiter_recovers_after_offset_collision(void) {
   ThreeNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t recovery_payload[] = {'o', 'k'};
 
   first_frame.source = 1;
@@ -574,8 +574,8 @@ void test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time(vo
   ThreeNodeFixture fixture;
   static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
   static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   bool second_attempt_started = false;
   bool second_send_result = false;
 
@@ -666,7 +666,7 @@ void test_three_contending_senders_serialize_without_duplicate_delivery(void) {
 
 }  // namespace
 
-void run_panbus_channel_tests() {
+void run_uanbus_channel_tests() {
   RUN_TEST(test_send_fails_when_idle_window_never_opens);
   RUN_TEST(test_send_retries_after_backoff_interruption);
   RUN_TEST(test_retry_exhaustion_returns_failure_after_repeated_interference);

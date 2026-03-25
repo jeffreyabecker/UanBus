@@ -10,9 +10,9 @@
 #include <utility>
 #include <vector>
 
-#include "PanBusDiscovery.h"
-#include "PanBusRingBuffer.h"
-#include "PanBusT.h"
+#include "UanBusDiscovery.h"
+#include "UanBusRingBuffer.h"
+#include "UanBusT.h"
 
 struct PinWriteEvent {
   uint32_t time_us;
@@ -182,15 +182,15 @@ class SimulatedBusSerial {
   std::deque<uint8_t> received_;
 };
 
-using TestPanBusT = PanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t>;
+using TestUanBusT = UanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t>;
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
-          typename TLock = panbus_detail::NoopLock,
+          typename TTxQueueFullPolicy = uanbus_detail::FailTxQueueFullPolicy,
+          typename TLock = uanbus_detail::NoopLock,
           size_t ReceiveQueueDepth = 2U,
           size_t TransmitQueueDepth = 2U>
-using PanBusTestType = PanBusT<115200,
+using UanBusTestType = UanBusT<115200,
                                SimulatedBusSerial,
                                TestGpio,
                                TIdentifier,
@@ -203,7 +203,7 @@ using PanBusTestType = PanBusT<115200,
 
 struct TestNode {
   SimulatedBusSerial serial;
-  TestPanBusT bus;
+  TestUanBusT bus;
 
   TestNode(SimulatedBus& shared_bus, uint8_t node_id, int driver_enable_pin)
       : serial(shared_bus, driver_enable_pin),
@@ -287,13 +287,13 @@ class FourNodeFixture {
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
-          typename TLock = panbus_detail::NoopLock,
+          typename TTxQueueFullPolicy = uanbus_detail::FailTxQueueFullPolicy,
+          typename TLock = uanbus_detail::NoopLock,
           size_t ReceiveQueueDepth = 2U,
           size_t TransmitQueueDepth = 2U>
 struct TestNodeT {
   SimulatedBusSerial serial;
-  PanBusTestType<TIdentifier,
+  UanBusTestType<TIdentifier,
                  TCrc,
                  TTxQueueFullPolicy,
                  TLock,
@@ -308,8 +308,8 @@ struct TestNodeT {
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
-          typename TLock = panbus_detail::NoopLock,
+          typename TTxQueueFullPolicy = uanbus_detail::FailTxQueueFullPolicy,
+          typename TLock = uanbus_detail::NoopLock,
           size_t ReceiveQueueDepth = 2U,
           size_t TransmitQueueDepth = 2U>
 class TwoNodeFixtureT {
@@ -418,11 +418,11 @@ void scheduleIsrByteInjection(TBus& bus,
   }
 }
 
-void run_panbus_transport_tests();
-void run_panbus_corruption_tests();
-void run_panbus_addressing_tests();
-void run_panbus_receive_tests();
-void run_panbus_channel_tests();
-void run_panbus_format_tests();
-void run_panbus_discovery_tests();
-void run_panbus_ring_buffer_tests();
+void run_uanbus_transport_tests();
+void run_uanbus_corruption_tests();
+void run_uanbus_addressing_tests();
+void run_uanbus_receive_tests();
+void run_uanbus_channel_tests();
+void run_uanbus_format_tests();
+void run_uanbus_discovery_tests();
+void run_uanbus_ring_buffer_tests();

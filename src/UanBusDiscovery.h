@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace panbus_discovery
+namespace uanbus_discovery
 {
     enum MessageType : uint8_t
     {
@@ -270,4 +270,4 @@ namespace panbus_discovery
 
         const DeviceInfo *entry(size_t) const { return NULL; }
     };
-} // namespace panbus_discovery
+} // namespace uanbus_discovery

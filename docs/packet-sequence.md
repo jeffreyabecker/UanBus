@@ -1,16 +1,16 @@
-# PanBus Packet Sequence Byte
+# UanBus Packet Sequence Byte
 
-PanBus packets carry a single-byte `sequence` field in the wire header.
+UanBus packets carry a single-byte `sequence` field in the wire header.
 
 The transport preserves this byte end-to-end, but does not interpret it. Sequence values are application metadata that higher-level code may use for request tracking, duplicate suppression, or gap detection.
 
 ## Current Contract
 
 - `0` means "no sequence number".
-- `PanBusT::NoSequence` is the public named constant for that unset value.
-- `PanBusT::DefaultSequence` is the default transmit value and is currently `0`.
+- `UanBusT::NoSequence` is the public named constant for that unset value.
+- `UanBusT::DefaultSequence` is the default transmit value and is currently `0`.
 - Values `1..255` are available for application-defined sequencing.
-- PanBus does not currently provide retransmit, acknowledgement, ordering, or duplicate rejection based on this field.
+- UanBus does not currently provide retransmit, acknowledgement, ordering, or duplicate rejection based on this field.
 
 ## Current Usage
 
@@ -21,10 +21,10 @@ The transport preserves this byte end-to-end, but does not interpret it. Sequenc
 
 The sequence byte is exposed through:
 
-- `PanBusT::Packet::sequence`
-- `PanBusT::PacketView::sequence`
-- `PanBusT::NoSequence`
-- `PanBusT::DefaultSequence`
+- `UanBusT::Packet::sequence`
+- `UanBusT::PacketView::sequence`
+- `UanBusT::NoSequence`
+- `UanBusT::DefaultSequence`
 
 ## Notes
 

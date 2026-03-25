@@ -5,8 +5,8 @@
 #include <string.h>
 #include <type_traits>
 
-#include "PanBusDetail.h"
-#include "PanBusRingBuffer.h"
+#include "UanBusDetail.h"
+#include "UanBusRingBuffer.h"
 
 template <uint32_t SerialBaudRate,
           typename TSerial,
@@ -14,11 +14,11 @@ template <uint32_t SerialBaudRate,
           typename TIdentifier,
           size_t MTU,
           typename TCrc,
-          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
-          typename TLock = panbus_detail::NoopLock,
+          typename TTxQueueFullPolicy = uanbus_detail::FailTxQueueFullPolicy,
+          typename TLock = uanbus_detail::NoopLock,
           size_t ReceiveQueueDepth = 2U,
           size_t TransmitQueueDepth = 2U,
-          typename std::enable_if<panbus_detail::IsValidPanBusConfig<TSerial,
+          typename std::enable_if<uanbus_detail::IsValidUanBusConfig<TSerial,
                                                                      TGPIO,
                                                                      TIdentifier,
                                                                      MTU,
@@ -26,7 +26,7 @@ template <uint32_t SerialBaudRate,
                                                                      TCrc,
                                                                      TLock>::value,
                                   int>::type = 0>
-class PanBusT
+class UanBusT
 {
 public:
     static constexpr uint32_t BaudRate = SerialBaudRate;
@@ -38,7 +38,7 @@ public:
     static constexpr uint8_t NoSequence = 0;
     using TxQueueFullPolicy = TTxQueueFullPolicy;
     using Lock = TLock;
-    using LockGuard = typename panbus_detail::LockResultType<Lock>::type;
+    using LockGuard = typename uanbus_detail::LockResultType<Lock>::type;
 
     struct PacketView
     {
@@ -66,7 +66,7 @@ public:
         uint8_t raw_frame[MTU];
     };
 
-    PanBusT(TIdentifier node_id,
+    UanBusT(TIdentifier node_id,
             TSerial &serial,
             int driver_enable_pin)
         : serial_(serial),
@@ -832,7 +832,7 @@ private:
 
     bool handleFullTransmitQueue(const Packet &packet)
     {
-        return TxQueueFullPolicy::template onFull<PanBusRingBuffer<Packet, MaxTransmitQueueDepth>,
+        return TxQueueFullPolicy::template onFull<UanBusRingBuffer<Packet, MaxTransmitQueueDepth>,
                                                   Packet>(tx_packet_queue_, packet);
     }
 
@@ -1085,8 +1085,8 @@ private:
     mutable Lock lock_;
     int driver_enable_pin_;
     TIdentifier node_id_;
-    PanBusRingBuffer<RawReceiveFrame, MaxReceiveQueueDepth> rx_frame_queue_;
-    PanBusRingBuffer<Packet, MaxTransmitQueueDepth> tx_packet_queue_;
+    UanBusRingBuffer<RawReceiveFrame, MaxReceiveQueueDepth> rx_frame_queue_;
+    UanBusRingBuffer<Packet, MaxTransmitQueueDepth> tx_packet_queue_;
     RawReceiveFrame *rx_active_frame_;
     size_t rx_frame_admission_slots_;
     bool receiving_;

@@ -1,11 +1,11 @@
 #include <unity.h>
 
-#include "panbus_test_support.h"
+#include "uanbus_test_support.h"
 
 namespace {
 
 void test_ring_buffer_starts_empty(void) {
-  PanBusRingBuffer<uint8_t, 4> buffer;
+  UanBusRingBuffer<uint8_t, 4> buffer;
   uint8_t value = 0xFFU;
 
   TEST_ASSERT_TRUE(buffer.empty());
@@ -16,7 +16,7 @@ void test_ring_buffer_starts_empty(void) {
 }
 
 void test_ring_buffer_push_pop_preserves_fifo_order(void) {
-  PanBusRingBuffer<uint8_t, 4> buffer;
+  UanBusRingBuffer<uint8_t, 4> buffer;
   uint8_t value = 0;
 
   TEST_ASSERT_TRUE(buffer.push(0x11U));
@@ -37,7 +37,7 @@ void test_ring_buffer_push_pop_preserves_fifo_order(void) {
 }
 
 void test_ring_buffer_wraparound_reuses_storage_without_reordering(void) {
-  PanBusRingBuffer<uint8_t, 4> buffer;
+  UanBusRingBuffer<uint8_t, 4> buffer;
   uint8_t value = 0;
 
   TEST_ASSERT_TRUE(buffer.push(1U));
@@ -62,7 +62,7 @@ void test_ring_buffer_wraparound_reuses_storage_without_reordering(void) {
 }
 
 void test_ring_buffer_full_condition_rejects_new_pushes(void) {
-  PanBusRingBuffer<uint8_t, 3> buffer;
+  UanBusRingBuffer<uint8_t, 3> buffer;
   uint8_t value = 0;
 
   TEST_ASSERT_TRUE(buffer.push(7U));
@@ -81,7 +81,7 @@ void test_ring_buffer_full_condition_rejects_new_pushes(void) {
 }
 
 void test_ring_buffer_clear_resets_state(void) {
-  PanBusRingBuffer<uint8_t, 3> buffer;
+  UanBusRingBuffer<uint8_t, 3> buffer;
   uint8_t value = 0;
 
   TEST_ASSERT_TRUE(buffer.push(0xAAU));
@@ -97,7 +97,7 @@ void test_ring_buffer_clear_resets_state(void) {
 }
 
 void test_ring_buffer_underflow_preserves_empty_state(void) {
-  PanBusRingBuffer<uint8_t, 2> buffer;
+  UanBusRingBuffer<uint8_t, 2> buffer;
   uint8_t value = 0x5AU;
 
   TEST_ASSERT_FALSE(buffer.pop(value));
@@ -115,7 +115,7 @@ void test_ring_buffer_underflow_preserves_empty_state(void) {
 }
 
 void test_ring_buffer_interleaved_push_pop_cycles_preserve_size_and_order(void) {
-  PanBusRingBuffer<uint8_t, 4> buffer;
+  UanBusRingBuffer<uint8_t, 4> buffer;
   uint8_t value = 0;
 
   TEST_ASSERT_TRUE(buffer.push(1U));
@@ -141,7 +141,7 @@ void test_ring_buffer_interleaved_push_pop_cycles_preserve_size_and_order(void) 
 }
 
 void test_ring_buffer_reserved_tail_commits_in_fifo_order(void) {
-  PanBusRingBuffer<uint8_t, 3> buffer;
+  UanBusRingBuffer<uint8_t, 3> buffer;
   uint8_t *reserved = NULL;
   uint8_t value = 0;
 
@@ -167,7 +167,7 @@ void test_ring_buffer_reserved_tail_commits_in_fifo_order(void) {
 }
 
 void test_ring_buffer_discard_reserved_tail_restores_capacity(void) {
-  PanBusRingBuffer<uint8_t, 2> buffer;
+  UanBusRingBuffer<uint8_t, 2> buffer;
   uint8_t *reserved = NULL;
   uint8_t value = 0;
 
@@ -189,7 +189,7 @@ void test_ring_buffer_discard_reserved_tail_restores_capacity(void) {
 }
 
 void test_ring_buffer_clear_discards_reserved_tail(void) {
-  PanBusRingBuffer<uint8_t, 2> buffer;
+  UanBusRingBuffer<uint8_t, 2> buffer;
   uint8_t *reserved = NULL;
   uint8_t value = 0xAAU;
 
@@ -210,7 +210,7 @@ void test_ring_buffer_clear_discards_reserved_tail(void) {
 
 }  // namespace
 
-void run_panbus_ring_buffer_tests() {
+void run_uanbus_ring_buffer_tests() {
   RUN_TEST(test_ring_buffer_starts_empty);
   RUN_TEST(test_ring_buffer_push_pop_preserves_fifo_order);
   RUN_TEST(test_ring_buffer_wraparound_reuses_storage_without_reordering);

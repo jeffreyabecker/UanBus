@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace panbus_detail
+namespace uanbus_detail
 {
     struct NoopLockGuard
     {
@@ -230,7 +230,7 @@ namespace panbus_detail
               uint32_t SerialBaudRate,
               typename TCrc,
               typename TLock>
-    struct IsValidPanBusConfig
+    struct IsValidUanBusConfig
         : std::integral_constant<
               bool,
               (MTU - (1U + 1U + sizeof(TIdentifier) + sizeof(TIdentifier) +
@@ -264,4 +264,4 @@ namespace panbus_detail
                           sizeof(uint16_t) + sizeof(TCrc)))>
     {
     };
-} // namespace panbus_detail
+} // namespace uanbus_detail

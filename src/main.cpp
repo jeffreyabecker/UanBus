@@ -1,7 +1,7 @@
 #include <Arduino.h>
 
-#include "PanBus.h"
-#include "PanBusDiscovery.h"
+#include "UanBus.h"
+#include "UanBusDiscovery.h"
 
 #ifndef LED_BUILTIN
 #define LED_BUILTIN 2
@@ -18,8 +18,8 @@ namespace
   constexpr uint8_t kNodeId = 1;
 
   HardwareSerial BusSerial(2);
-  PanBus Network(kNodeId, BusSerial, kRs485DriverEnablePin);
-  panbus_discovery::Directory<PanBus, 0> Discovery;
+  UanBus Network(kNodeId, BusSerial, kRs485DriverEnablePin);
+  uanbus_discovery::Directory<UanBus, 0> Discovery;
 }
 
 void setup()
@@ -28,7 +28,7 @@ void setup()
   pinMode(kRs485DriverEnablePin, OUTPUT);
   digitalWrite(kRs485DriverEnablePin, LOW);
   Serial.begin(115200);
-  BusSerial.begin(PanBus::BaudRate, SERIAL_8N1, kRs485RxPin, kRs485TxPin);
+  BusSerial.begin(UanBus::BaudRate, SERIAL_8N1, kRs485RxPin, kRs485TxPin);
   delay(200);
   Serial.println("ESP32 Arduino PlatformIO project started");
   Serial.println("RS485 peer network ready");
@@ -60,8 +60,8 @@ void loop()
     Serial.println(sent ? "RS485 broadcast sent" : "RS485 broadcast deferred");
   }
 
-  PanBus::PacketView packet;
-  uint8_t payload[PanBus::MaxPayloadSize];
+  UanBus::PacketView packet;
+  uint8_t payload[UanBus::MaxPayloadSize];
   if (Network.receive(packet, payload))
   {
     if (Discovery.handlePacket(Network, packet, static_cast<uint32_t>(now_ms)))

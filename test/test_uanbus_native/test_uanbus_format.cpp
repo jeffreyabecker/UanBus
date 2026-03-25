@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include "panbus_test_support.h"
+#include "uanbus_test_support.h"
 
 namespace {
 
@@ -23,8 +23,8 @@ void test_uint16_identifier_serializes_little_endian_on_wire(void) {
 void test_uint16_identifier_round_trip_preserves_addressing(void) {
   TwoNodeFixtureT<uint16_t, uint16_t> fixture(0x1111U, 0x2222U);
   static const uint8_t payload[] = {'1', '6'};
-  PanBusTestType<uint16_t, uint16_t>::PacketView result;
-  uint8_t output[PanBusTestType<uint16_t, uint16_t>::MaxPayloadSize] = {};
+  UanBusTestType<uint16_t, uint16_t>::PacketView result;
+  uint8_t output[UanBusTestType<uint16_t, uint16_t>::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(0x2222U, payload, sizeof(payload)));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
@@ -36,8 +36,8 @@ void test_uint16_identifier_round_trip_preserves_addressing(void) {
 void test_uint32_identifier_round_trip_preserves_addressing(void) {
   TwoNodeFixtureT<uint32_t, uint16_t> fixture(0x01020304UL, 0xA0B0C0D0UL);
   static const uint8_t payload[] = {'3', '2'};
-  PanBusTestType<uint32_t, uint16_t>::PacketView result;
-  uint8_t output[PanBusTestType<uint32_t, uint16_t>::MaxPayloadSize] = {};
+  UanBusTestType<uint32_t, uint16_t>::PacketView result;
+  uint8_t output[UanBusTestType<uint32_t, uint16_t>::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(0xA0B0C0D0UL, payload, sizeof(payload)));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
@@ -63,8 +63,8 @@ void test_uint16_crc_serializes_little_endian_on_wire(void) {
 void test_uint8_crc_round_trip_succeeds(void) {
   TwoNodeFixtureT<uint8_t, uint8_t> fixture(0x21U, 0x22U);
   static const uint8_t payload[] = {'c', '8'};
-  PanBusTestType<uint8_t, uint8_t>::PacketView result;
-  uint8_t output[PanBusTestType<uint8_t, uint8_t>::MaxPayloadSize] = {};
+  UanBusTestType<uint8_t, uint8_t>::PacketView result;
+  uint8_t output[UanBusTestType<uint8_t, uint8_t>::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(0x22U, payload, sizeof(payload)));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
@@ -87,7 +87,7 @@ void test_uint32_crc_serializes_little_endian_on_wire(void) {
 
 }  // namespace
 
-void run_panbus_format_tests() {
+void run_uanbus_format_tests() {
   RUN_TEST(test_uint16_identifier_serializes_little_endian_on_wire);
   RUN_TEST(test_uint16_identifier_round_trip_preserves_addressing);
   RUN_TEST(test_uint32_identifier_round_trip_preserves_addressing);

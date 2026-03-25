@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include "panbus_test_support.h"
+#include "uanbus_test_support.h"
 
 namespace {
 
@@ -46,12 +46,12 @@ struct RejectingLock {
 
 using GuardedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
                        uint16_t,
-                       panbus_detail::FailTxQueueFullPolicy,
+                       uanbus_detail::FailTxQueueFullPolicy,
                        CountingLock>;
 
 using RejectedTwoNodeFixture = TwoNodeFixtureT<uint8_t,
                         uint16_t,
-                        panbus_detail::FailTxQueueFullPolicy,
+                        uanbus_detail::FailTxQueueFullPolicy,
                         RejectingLock>;
 
 std::vector<uint8_t> makeCorruptedWireFrame(const TestFrameSpec& frame) {
@@ -65,7 +65,7 @@ std::vector<uint8_t> makeCorruptedWireFrame(const TestFrameSpec& frame) {
 void test_zero_length_payload_frame_is_received(void) {
   TwoNodeFixture fixture;
   static const uint8_t placeholder[] = {0};
-  TestPanBusT::PacketView result;
+  TestUanBusT::PacketView result;
   uint8_t output[1] = {0xFFU};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, placeholder, 0));
@@ -76,9 +76,9 @@ void test_zero_length_payload_frame_is_received(void) {
 
 void test_maximum_payload_round_trip(void) {
   TwoNodeFixture fixture;
-  std::vector<uint8_t> payload(TestPanBusT::MaxPayloadSize);
-  std::vector<uint8_t> output(TestPanBusT::MaxPayloadSize);
-  TestPanBusT::PacketView result;
+  std::vector<uint8_t> payload(TestUanBusT::MaxPayloadSize);
+  std::vector<uint8_t> output(TestUanBusT::MaxPayloadSize);
+  TestUanBusT::PacketView result;
 
   for (size_t index = 0; index < payload.size(); ++index) {
     payload[index] = static_cast<uint8_t>(index & 0xFFU);
@@ -94,8 +94,8 @@ void test_maximum_payload_round_trip(void) {
 void test_escaped_payload_bytes_round_trip(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {0x7EU, 0x7DU, 'x'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
@@ -106,8 +106,8 @@ void test_receive_recovers_after_timeout_from_truncated_frame(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'b', 'a', 'd'};
   static const uint8_t second_payload[] = {'g', 'o', 'o', 'd'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   fixture.faults.truncateDelivery(3);
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
@@ -125,8 +125,8 @@ void test_receive_recovers_after_timeout_from_truncated_frame(void) {
 void test_poll_only_receive_progression_handles_bytewise_arrival(void) {
   TwoNodeFixture fixture;
   TestFrameSpec frame;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   frame.source = 9;
   frame.destination = 2;
   frame.payload.push_back('s');
@@ -158,8 +158,8 @@ void test_multiple_frames_in_one_serial_drain_are_received_one_by_one(void) {
   TwoNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   std::vector<uint8_t> encoded;
 
   first_frame.source = 9;
@@ -197,8 +197,8 @@ void test_receive_queue_saturation_drops_frames_beyond_capacity(void) {
   static const uint8_t first_payload[] = {'1'};
   static const uint8_t second_payload[] = {'2'};
   static const uint8_t third_payload[] = {'3'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, second_payload, sizeof(second_payload)));
@@ -221,8 +221,8 @@ void test_receive_queue_saturation_drops_frames_beyond_capacity(void) {
 void test_external_byte_ingest_accepts_one_byte_at_a_time(void) {
   TwoNodeFixture fixture;
   TestFrameSpec frame;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   frame.source = 9;
   frame.destination = 2;
@@ -245,8 +245,8 @@ void test_external_byte_ingest_accepts_one_byte_at_a_time(void) {
 void test_isr_byte_ingest_accepts_one_byte_at_a_time(void) {
   TwoNodeFixture fixture;
   TestFrameSpec frame;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   frame.source = 9;
   frame.destination = 2;
@@ -269,8 +269,8 @@ void test_isr_receive_recovers_after_timeout_from_truncated_frame(void) {
   TwoNodeFixture fixture;
   TestFrameSpec truncated_frame;
   TestFrameSpec valid_frame;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   truncated_frame.source = 9;
   truncated_frame.destination = 2;
@@ -344,8 +344,8 @@ void test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame(void) {
   TwoNodeFixture fixture;
   TestFrameSpec corrupted_frame;
   TestFrameSpec valid_frame;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   corrupted_frame.source = 9;
   corrupted_frame.destination = 2;
@@ -376,11 +376,11 @@ void test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame(void) {
 void test_custom_lock_provider_acquires_guard_for_foreground_receive_paths(void) {
   GuardedTwoNodeFixture fixture(1, 2);
   static const uint8_t payload[] = {'l', 'o', 'c', 'k'};
-  PanBusTestType<uint8_t,
+  UanBusTestType<uint8_t,
                  uint16_t,
-                 panbus_detail::FailTxQueueFullPolicy,
+                 uanbus_detail::FailTxQueueFullPolicy,
                  CountingLock>::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   CountingLockGuard::reset();
 
@@ -396,11 +396,11 @@ void test_custom_lock_provider_acquires_guard_for_foreground_receive_paths(void)
 void test_custom_lock_provider_acquires_guard_for_isr_receive_path(void) {
   GuardedTwoNodeFixture fixture(1, 2);
   TestFrameSpec frame;
-  PanBusTestType<uint8_t,
+  UanBusTestType<uint8_t,
                  uint16_t,
-                 panbus_detail::FailTxQueueFullPolicy,
+                 uanbus_detail::FailTxQueueFullPolicy,
                  CountingLock>::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   frame.source = 9;
   frame.destination = 2;
@@ -425,11 +425,11 @@ void test_custom_lock_provider_acquires_guard_for_isr_receive_path(void) {
 void test_receive_paths_do_not_progress_when_lock_is_not_acquired(void) {
   RejectedTwoNodeFixture fixture(1, 2);
   TestFrameSpec frame;
-  PanBusTestType<uint8_t,
+  UanBusTestType<uint8_t,
                  uint16_t,
-                 panbus_detail::FailTxQueueFullPolicy,
+                 uanbus_detail::FailTxQueueFullPolicy,
                  RejectingLock>::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   frame.source = 9;
   frame.destination = 2;
@@ -448,7 +448,7 @@ void test_receive_paths_do_not_progress_when_lock_is_not_acquired(void) {
 
 }  // namespace
 
-void run_panbus_receive_tests() {
+void run_uanbus_receive_tests() {
   RUN_TEST(test_zero_length_payload_frame_is_received);
   RUN_TEST(test_maximum_payload_round_trip);
   RUN_TEST(test_escaped_payload_bytes_round_trip);

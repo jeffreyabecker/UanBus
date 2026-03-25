@@ -1,6 +1,6 @@
 #include <unity.h>
 
-#include "panbus_test_support.h"
+#include "uanbus_test_support.h"
 
 namespace {
 
@@ -33,7 +33,7 @@ void test_overlong_length_field_is_rejected(void) {
   TestFrameSpec frame;
   frame.source = 9;
   frame.destination = 2;
-  frame.declared_length = static_cast<uint16_t>(TestPanBusT::MaxPayloadSize + 1U);
+  frame.declared_length = static_cast<uint16_t>(TestUanBusT::MaxPayloadSize + 1U);
 
   fixture.bus.injectExternal(buildEncodedFrame(frame));
 
@@ -74,8 +74,8 @@ void test_corrupted_escape_sequence_does_not_deliver_packet(void) {
 void test_overlong_raw_frame_resets_receiver_and_allows_recovery(void) {
   TwoNodeFixture fixture;
   std::vector<uint8_t> raw_overflow(1U + 129U, 0x11U);
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'o', 'k'};
   raw_overflow[0] = 0x7EU;
 
@@ -89,8 +89,8 @@ void test_overlong_raw_frame_resets_receiver_and_allows_recovery(void) {
 
 void test_stray_escape_byte_times_out_and_allows_recovery(void) {
   TwoNodeFixture fixture;
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'r', 'e', 'c'};
   const std::vector<uint8_t> malformed = {0x7EU, 0x7DU};
 
@@ -106,7 +106,7 @@ void test_stray_escape_byte_times_out_and_allows_recovery(void) {
 
 }  // namespace
 
-void run_panbus_corruption_tests() {
+void run_uanbus_corruption_tests() {
   RUN_TEST(test_crc_corruption_rejects_frame);
   RUN_TEST(test_protocol_version_mismatch_is_discarded);
   RUN_TEST(test_overlong_length_field_is_rejected);

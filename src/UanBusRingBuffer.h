@@ -3,12 +3,12 @@
 #include <stddef.h>
 
 template <typename TValue, size_t Capacity>
-class PanBusRingBuffer
+class UanBusRingBuffer
 {
 public:
-    static_assert(Capacity > 0, "PanBusRingBuffer capacity must be greater than zero");
+    static_assert(Capacity > 0, "UanBusRingBuffer capacity must be greater than zero");
 
-    PanBusRingBuffer()
+    UanBusRingBuffer()
         : head_(0),
           tail_(0),
                     size_(0),

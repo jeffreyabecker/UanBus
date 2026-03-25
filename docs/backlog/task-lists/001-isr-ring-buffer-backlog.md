@@ -1,6 +1,6 @@
 # ISR And Ring Buffer Backlog
 
-This backlog covers the groundwork needed before `PanBusT` can support interrupt-driven receive handling. The first milestone is an internal ring-buffer layer for queued transmit and receive bytes or packets, followed by refactoring the transport so ISR-facing code and foreground parsing have a clean ownership boundary.
+This backlog covers the groundwork needed before `UanBusT` can support interrupt-driven receive handling. The first milestone is an internal ring-buffer layer for queued transmit and receive bytes or packets, followed by refactoring the transport so ISR-facing code and foreground parsing have a clean ownership boundary.
 
 ## Ring Buffer Foundation
 
@@ -39,13 +39,13 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 
 ## Concurrency And Ownership
 
-- [x] Audit every shared `PanBusT` field and classify it as ISR-owned, foreground-owned, or synchronized: no current member remains ISR-owned; ISR entry points only touch synchronized RX state while serial, GPIO, and TX-only scratch state remain foreground-owned
+- [x] Audit every shared `UanBusT` field and classify it as ISR-owned, foreground-owned, or synchronized: no current member remains ISR-owned; ISR entry points only touch synchronized RX state while serial, GPIO, and TX-only scratch state remain foreground-owned
 - Ownership audit:
 	- `serial_`, `gpio_`, `driver_enable_pin_`, and `node_id_` are foreground-owned configuration and transport endpoints; they are not touched from ISR-facing entry points
 	- `tx_packet_queue_` is foreground TX staging state; it holds queued outbound packets, but only while the shared lock guard reports `acquired()`
 	- `lock_` is the synchronization primitive that gates shared receive-side access and is intentionally shared across ISR and foreground entry points
 	- `rx_frame_queue_`, `rx_active_frame_`, `rx_frame_admission_slots_`, `receiving_`, `escaping_`, `expected_length_`, and `last_rx_byte_us_` are synchronized RX state; they can be observed or advanced from both ISR-facing ingest and foreground receive progression, but only while the lock guard reports `acquired()`
-- [x] Add the minimal synchronization needed for queue indices, ready flags, and timeout bookkeeping: inject an RAII lock-guard strategy into `PanBusT`, default it to a no-op guard, and instantiate it directly around shared RX state access points
+- [x] Add the minimal synchronization needed for queue indices, ready flags, and timeout bookkeeping: inject an RAII lock-guard strategy into `UanBusT`, default it to a no-op guard, and instantiate it directly around shared RX state access points
 - [x] Remove assumptions that `pumpReceive()` is the sole owner of receive-state progression
 - [x] Ensure `available()` and `receive()` cannot race with ISR-driven queue updates or packet promotion: hold the shared lock across `pollLocked()`, packet queue inspection, and packet pop/copy so ISR-fed byte promotion and foreground reads observe one consistent RX state
 - [x] Ensure queued TX state cannot race with DE pin transitions or in-flight send completion: hold the shared lock across queue mutation, idle sensing, backoff, DE transitions, and serial writes so queued TX bookkeeping and wire ownership stay serialized
@@ -53,9 +53,9 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 ## API Shape And Compatibility
 
 - [x] Keep the current polling API working for existing callers that do not use interrupts
-- [x] Decide whether interrupt integration should be exposed as optional helper methods on `PanBusT` or as a separate adapter layer: expose ISR byte-ingest as optional helper methods on `PanBusT` while keeping the polling path intact
-- [x] Document the expected call pattern when both ISR byte capture and foreground `poll()` are enabled: see `docs/panbus-runtime.md`
-- [x] Document queue capacities and failure modes so higher layers can size buffers intentionally: see `docs/panbus-runtime.md`
+- [x] Decide whether interrupt integration should be exposed as optional helper methods on `UanBusT` or as a separate adapter layer: expose ISR byte-ingest as optional helper methods on `UanBusT` while keeping the polling path intact
+- [x] Document the expected call pattern when both ISR byte capture and foreground `poll()` are enabled: see `docs/uanbus-runtime.md`
+- [x] Document queue capacities and failure modes so higher layers can size buffers intentionally: see `docs/uanbus-runtime.md`
 
 ## Native Test Environment
 

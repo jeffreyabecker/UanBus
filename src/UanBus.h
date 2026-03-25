@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-#include "PanBusT.h"
+#include "UanBusT.h"
 
 struct ArduinoGpio
 {
@@ -23,4 +23,4 @@ struct ArduinoGpio
     long random(long upper_bound) const { return ::random(upper_bound); }
 };
 
-using PanBus = PanBusT<2500000, HardwareSerial, ArduinoGpio, uint8_t, 512, uint16_t>;
+using UanBus = UanBusT<2500000, HardwareSerial, ArduinoGpio, uint8_t, 512, uint16_t>;

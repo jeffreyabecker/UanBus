@@ -1,6 +1,6 @@
 #include <unity.h>
 
-#include "panbus_test_support.h"
+#include "uanbus_test_support.h"
 
 namespace {
 
@@ -16,8 +16,8 @@ void test_available_reports_pending_payload_size(void) {
 void test_receive_copies_payload_and_metadata(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'p', 'i', 'n', 'g'};
-  TestPanBusT::PacketView result;
-  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+  TestUanBusT::PacketView result;
+  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
 
@@ -33,9 +33,9 @@ void test_receive_marks_truncation_for_small_buffers(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'1', '2', '3', '4', '5', '6'};
   uint8_t output[3] = {};
-  TestPanBusT::PacketView result;
+  TestUanBusT::PacketView result;
 
-  TEST_ASSERT_TRUE(fixture.first.bus.send(TestPanBusT::BroadcastId, payload, sizeof(payload)));
+  TEST_ASSERT_TRUE(fixture.first.bus.send(TestUanBusT::BroadcastId, payload, sizeof(payload)));
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(payload)), fixture.second.bus.available());
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
@@ -45,7 +45,7 @@ void test_receive_marks_truncation_for_small_buffers(void) {
 
 }  // namespace
 
-void run_panbus_transport_tests() {
+void run_uanbus_transport_tests() {
   RUN_TEST(test_available_reports_pending_payload_size);
   RUN_TEST(test_receive_copies_payload_and_metadata);
   RUN_TEST(test_receive_marks_truncation_for_small_buffers);

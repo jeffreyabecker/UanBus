@@ -4,220 +4,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <type_traits>
-#include <utility>
 
+#include "PanBusDetail.h"
 #include "PanBusRingBuffer.h"
-
-namespace panbus_detail
-{
-    struct FailTxQueueFullPolicy
-    {
-        template <typename TQueue, typename TFrame>
-        static bool onFull(TQueue &, const TFrame &)
-        {
-            return false;
-        }
-    };
-
-    struct DropOldestTxQueueFullPolicy
-    {
-        template <typename TQueue, typename TFrame>
-        static bool onFull(TQueue &queue, const TFrame &frame)
-        {
-            TFrame dropped_frame;
-            if (!queue.pop(dropped_frame))
-            {
-                return false;
-            }
-
-            return queue.push(frame);
-        }
-    };
-
-    template <typename T, typename = void>
-    struct HasSerialWrite : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasSerialWrite<T,
-                          std::void_t<decltype(std::declval<T &>().write(
-                              static_cast<const uint8_t *>(nullptr),
-                              size_t{}))>> : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasSerialReadBytes : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasSerialReadBytes<T,
-                              std::void_t<decltype(std::declval<T &>().readBytes(
-                                  static_cast<uint8_t *>(nullptr),
-                                  size_t{}))>> : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasSerialAvailable : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasSerialAvailable<T,
-                              std::void_t<decltype(std::declval<T &>().available())>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasDigitalRead : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasDigitalRead<T,
-                          std::void_t<decltype(std::declval<T &>().digitalRead(int{}))>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasDigitalWritePinValue : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasDigitalWritePinValue<
-        T,
-        std::void_t<decltype(std::declval<T &>().digitalWrite(int{}, int{}))>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasDigitalWriteValue : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasDigitalWriteValue<T,
-                                std::void_t<decltype(std::declval<T &>().digitalWrite(int{}))>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasHigh : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasHigh<T, std::void_t<decltype(std::declval<const T &>().high())>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasLow : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasLow<T, std::void_t<decltype(std::declval<const T &>().low())>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasMicros : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasMicros<T, std::void_t<decltype(std::declval<const T &>().micros())>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasDelayMicroseconds : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasDelayMicroseconds<
-        T,
-        std::void_t<decltype(std::declval<const T &>().delayMicroseconds(uint32_t{}))>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasRandomSeed : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasRandomSeed<T,
-                         std::void_t<decltype(std::declval<const T &>().randomSeed(
-                             static_cast<unsigned long>(0)))>> : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasRandom : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasRandom<T,
-                     std::void_t<decltype(std::declval<const T &>().random(long{}))>>
-        : std::true_type
-    {
-    };
-
-    template <typename TSerial,
-              typename TGPIO,
-              typename TIdentifier,
-              size_t MTU,
-              uint32_t SerialBaudRate,
-              typename TCrc>
-    struct IsValidPanBusConfig
-        : std::integral_constant<
-              bool,
-              (MTU - (1U + 1U + sizeof(TIdentifier) + sizeof(TIdentifier) +
-                      sizeof(uint16_t) + sizeof(TCrc)) <=
-               static_cast<size_t>(std::numeric_limits<int>::max())) &&
-                  HasSerialWrite<TSerial>::value &&
-                  HasSerialReadBytes<TSerial>::value &&
-                  HasSerialAvailable<TSerial>::value &&
-                  !std::is_same<TGPIO, void>::value &&
-                  std::is_copy_constructible<TGPIO>::value &&
-                  std::is_copy_assignable<TGPIO>::value &&
-                  std::is_default_constructible<TGPIO>::value &&
-                  HasDigitalRead<TGPIO>::value &&
-                  (HasDigitalWritePinValue<TGPIO>::value ||
-                   HasDigitalWriteValue<TGPIO>::value) &&
-                  HasHigh<TGPIO>::value &&
-                  HasLow<TGPIO>::value &&
-                  HasMicros<TGPIO>::value &&
-                  HasDelayMicroseconds<TGPIO>::value &&
-                  HasRandomSeed<TGPIO>::value &&
-                  HasRandom<TGPIO>::value &&
-                  std::is_integral<TIdentifier>::value &&
-                  std::is_unsigned<TIdentifier>::value &&
-                  std::is_integral<TCrc>::value &&
-                  std::is_unsigned<TCrc>::value &&
-                  (sizeof(TCrc) <= 4U) &&
-                  (SerialBaudRate > 0U) &&
-                  (MTU > (1U + 1U + sizeof(TIdentifier) + sizeof(TIdentifier) +
-                          sizeof(uint16_t) + sizeof(TCrc)))>
-    {
-    };
-} // namespace panbus_detail
 
 template <uint32_t SerialBaudRate,
           typename TSerial,
@@ -226,12 +15,14 @@ template <uint32_t SerialBaudRate,
           size_t MTU,
           typename TCrc,
           typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
+          typename TLock = panbus_detail::NoopLock,
           typename std::enable_if<panbus_detail::IsValidPanBusConfig<TSerial,
                                                                      TGPIO,
                                                                      TIdentifier,
                                                                      MTU,
                                                                      SerialBaudRate,
-                                                                     TCrc>::value,
+                                                                     TCrc,
+                                                                     TLock>::value,
                                   int>::type = 0>
 class PanBusT
 {
@@ -243,6 +34,8 @@ public:
     static constexpr TIdentifier BroadcastId =
         std::numeric_limits<TIdentifier>::max();
     typedef TTxQueueFullPolicy TxQueueFullPolicy;
+    typedef TLock Lock;
+    typedef typename panbus_detail::LockResultType<Lock>::type LockGuard;
 
     struct ReadResult
     {
@@ -283,13 +76,12 @@ public:
 
     void poll()
     {
-        processCompletedReceiveFrames();
-        if (receiving_ && elapsedMicros(last_rx_byte_us_) > ReceiveTimeoutUs)
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
         {
-            resetReceiver();
+            return;
         }
-        pumpReceive();
-        processCompletedReceiveFrames();
+        pollLocked();
     }
 
     bool ingestReceivedByte(uint8_t byte)
@@ -299,13 +91,24 @@ public:
 
     bool ingestReceivedByteFromIsr(uint8_t byte, uint32_t timestamp_us)
     {
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return false;
+        }
         last_bus_activity_us_ = timestamp_us;
-        return handleReceivedByte(byte, timestamp_us);
+        return handleReceivedByteLocked(byte, timestamp_us);
     }
 
     int available()
     {
-        poll();
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return 0;
+        }
+
+        pollLocked();
         Packet packet;
         if (!rx_packet_queue_.peek(packet))
         {
@@ -322,7 +125,13 @@ public:
 
     bool receive(ReadResult &result, uint8_t *payload_buffer, size_t payload_capacity)
     {
-        poll();
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return false;
+        }
+
+        pollLocked();
         Packet packet;
         if (!rx_packet_queue_.pop(packet))
         {
@@ -443,6 +252,17 @@ public:
 private:
     bool isDriverEnabled() { return readPin(driver_enable_pin_) == gpio_.high(); }
 
+    void pollLocked()
+    {
+        processCompletedReceiveFramesLocked();
+        if (receiving_ && elapsedMicros(last_rx_byte_us_) > ReceiveTimeoutUs)
+        {
+            resetReceiverLocked();
+        }
+        pumpReceiveLocked();
+        processCompletedReceiveFramesLocked();
+    }
+
     static constexpr uint8_t FrameDelimiter = 0x7E;
     static constexpr uint8_t EscapeByte = 0x7D;
     static constexpr uint8_t EscapeXor = 0x20;
@@ -497,13 +317,23 @@ private:
 
     size_t pumpReceive()
     {
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return 0;
+        }
+        return pumpReceiveLocked();
+    }
+
+    size_t pumpReceiveLocked()
+    {
         size_t bytes_read = 0;
 
         while (serial_.available() > 0)
         {
             if (rx_byte_queue_.full())
             {
-                drainReceiveByteQueue();
+                drainReceiveByteQueueLocked();
                 if (rx_byte_queue_.full())
                 {
                     break;
@@ -518,32 +348,32 @@ private:
 
             ++bytes_read;
             last_bus_activity_us_ = gpio_.micros();
-            if (!queueReceivedByte(byte))
+            if (!queueReceivedByteLocked(byte))
             {
                 break;
             }
         }
 
-        drainReceiveByteQueue();
+        drainReceiveByteQueueLocked();
 
         return bytes_read;
     }
 
-    bool queueReceivedByte(uint8_t byte)
+    bool queueReceivedByteLocked(uint8_t byte)
     {
         return rx_byte_queue_.push(byte);
     }
 
-    void drainReceiveByteQueue()
+    void drainReceiveByteQueueLocked()
     {
         uint8_t byte = 0;
         while (rx_byte_queue_.pop(byte))
         {
-            handleReceivedByte(byte, gpio_.micros());
+            handleReceivedByteLocked(byte, gpio_.micros());
         }
     }
 
-    bool handleReceivedByte(uint8_t byte, uint32_t timestamp_us)
+    bool handleReceivedByteLocked(uint8_t byte, uint32_t timestamp_us)
     {
         if (byte == FrameDelimiter)
         {
@@ -575,7 +405,7 @@ private:
 
         if (raw_length_ >= MTU)
         {
-            resetReceiver();
+            resetReceiverLocked();
             return true;
         }
 
@@ -589,29 +419,29 @@ private:
 
             if (payload_length > MaxPayloadSize)
             {
-                resetReceiver();
+                resetReceiverLocked();
                 return true;
             }
 
             expected_length_ = HeaderSize + payload_length + sizeof(TCrc);
             if (expected_length_ > MTU)
             {
-                resetReceiver();
+                resetReceiverLocked();
                 return true;
             }
         }
 
         if (expected_length_ != 0 && raw_length_ == expected_length_)
         {
-            const bool queued = queueCompletedFrame();
-            resetReceiver();
+            const bool queued = queueCompletedFrameLocked();
+            resetReceiverLocked();
             return queued;
         }
 
         return true;
     }
 
-    bool queueCompletedFrame()
+    bool queueCompletedFrameLocked()
     {
         CompletedFrame frame;
         frame.length = raw_length_;
@@ -623,18 +453,18 @@ private:
         return rx_completed_frame_queue_.push(frame);
     }
 
-    void processCompletedReceiveFrames()
+    void processCompletedReceiveFramesLocked()
     {
         CompletedFrame frame;
         rx_queue_start_size_ = rx_packet_queue_.size();
 
         while (rx_completed_frame_queue_.pop(frame))
         {
-            commitReceivedFrame(frame);
+            commitReceivedFrameLocked(frame);
         }
     }
 
-    void commitReceivedFrame(const CompletedFrame &frame)
+    void commitReceivedFrameLocked(const CompletedFrame &frame)
     {
         if (frame.length < FrameOverhead)
         {
@@ -675,7 +505,7 @@ private:
             return;
         }
 
-        if (!canQueueReceivedPacket())
+        if (!canQueueReceivedPacketLocked())
         {
             return;
         }
@@ -693,7 +523,7 @@ private:
         rx_packet_queue_.push(packet);
     }
 
-    bool canQueueReceivedPacket() const
+    bool canQueueReceivedPacketLocked() const
     {
         if (rx_queue_start_size_ != 0)
         {
@@ -734,7 +564,12 @@ private:
 
         while (elapsedMicros(backoff_start_us) < total_backoff_us)
         {
-            if (pumpReceive() != 0 || serial_.available() > 0)
+            LockGuard lock = lock_.lock();
+            if (!lock.acquired())
+            {
+                return false;
+            }
+            if (pumpReceiveLocked() != 0 || serial_.available() > 0)
             {
                 return false;
             }
@@ -885,7 +720,7 @@ private:
         return ceilDivide(bits * 1000000UL, BaudRate);
     }
 
-    void resetReceiver()
+    void resetReceiverLocked()
     {
         receiving_ = false;
         escaping_ = false;
@@ -1002,6 +837,7 @@ private:
 
     TSerial &serial_;
     TGPIO gpio_;
+    Lock lock_;
     int driver_enable_pin_;
     TIdentifier node_id_;
     PanBusRingBuffer<uint8_t, MaxReceiveByteQueueDepth> rx_byte_queue_;

@@ -186,14 +186,16 @@ typedef PanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t> Te
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy>
+          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
+          typename TLock = panbus_detail::NoopLock>
 using PanBusTestType = PanBusT<115200,
                                SimulatedBusSerial,
                                TestGpio,
                                TIdentifier,
                                128,
                                TCrc,
-                               TTxQueueFullPolicy>;
+                               TTxQueueFullPolicy,
+                               TLock>;
 
 struct TestNode {
   SimulatedBusSerial serial;
@@ -281,10 +283,11 @@ class FourNodeFixture {
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy>
+          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
+          typename TLock = panbus_detail::NoopLock>
 struct TestNodeT {
   SimulatedBusSerial serial;
-  PanBusTestType<TIdentifier, TCrc, TTxQueueFullPolicy> bus;
+  PanBusTestType<TIdentifier, TCrc, TTxQueueFullPolicy, TLock> bus;
 
   TestNodeT(SimulatedBus& shared_bus, TIdentifier node_id, int driver_enable_pin)
       : serial(shared_bus, driver_enable_pin),
@@ -293,7 +296,8 @@ struct TestNodeT {
 
 template <typename TIdentifier,
           typename TCrc,
-          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy>
+          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
+          typename TLock = panbus_detail::NoopLock>
 class TwoNodeFixtureT {
  public:
   TwoNodeFixtureT(TIdentifier first_id,
@@ -316,8 +320,8 @@ class TwoNodeFixtureT {
 
   TestFaultInjector faults;
   SimulatedBus bus;
-  TestNodeT<TIdentifier, TCrc, TTxQueueFullPolicy> first;
-  TestNodeT<TIdentifier, TCrc, TTxQueueFullPolicy> second;
+  TestNodeT<TIdentifier, TCrc, TTxQueueFullPolicy, TLock> first;
+  TestNodeT<TIdentifier, TCrc, TTxQueueFullPolicy, TLock> second;
 };
 
 template <typename TValue>

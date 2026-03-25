@@ -40,8 +40,8 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 ## Concurrency And Ownership
 
 - [ ] Audit every shared `PanBusT` field and classify it as ISR-owned, foreground-owned, or synchronized
-- [ ] Add the minimal synchronization needed for queue indices, ready flags, and timeout bookkeeping
-- [ ] Remove assumptions that `pumpReceive()` is the sole owner of receive-state progression
+- [x] Add the minimal synchronization needed for queue indices, ready flags, and timeout bookkeeping: inject an RAII lock-guard strategy into `PanBusT`, default it to a no-op guard, and instantiate it directly around shared RX state access points
+- [x] Remove assumptions that `pumpReceive()` is the sole owner of receive-state progression
 - [ ] Ensure `available()` and `receive()` cannot race with ISR-driven queue updates or packet promotion
 - [ ] Ensure queued TX state cannot race with DE pin transitions or in-flight send completion
 

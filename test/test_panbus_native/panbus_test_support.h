@@ -184,8 +184,16 @@ class SimulatedBusSerial {
 
 typedef PanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t> TestPanBusT;
 
-template <typename TIdentifier, typename TCrc>
-using PanBusTestType = PanBusT<115200, SimulatedBusSerial, TestGpio, TIdentifier, 128, TCrc>;
+template <typename TIdentifier,
+          typename TCrc,
+          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy>
+using PanBusTestType = PanBusT<115200,
+                               SimulatedBusSerial,
+                               TestGpio,
+                               TIdentifier,
+                               128,
+                               TCrc,
+                               TTxQueueFullPolicy>;
 
 struct TestNode {
   SimulatedBusSerial serial;
@@ -271,17 +279,21 @@ class FourNodeFixture {
   TestNode fourth;
 };
 
-template <typename TIdentifier, typename TCrc>
+template <typename TIdentifier,
+          typename TCrc,
+          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy>
 struct TestNodeT {
   SimulatedBusSerial serial;
-  PanBusTestType<TIdentifier, TCrc> bus;
+  PanBusTestType<TIdentifier, TCrc, TTxQueueFullPolicy> bus;
 
   TestNodeT(SimulatedBus& shared_bus, TIdentifier node_id, int driver_enable_pin)
       : serial(shared_bus, driver_enable_pin),
         bus(node_id, serial, driver_enable_pin) {}
 };
 
-template <typename TIdentifier, typename TCrc>
+template <typename TIdentifier,
+          typename TCrc,
+          typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy>
 class TwoNodeFixtureT {
  public:
   TwoNodeFixtureT(TIdentifier first_id,
@@ -304,8 +316,8 @@ class TwoNodeFixtureT {
 
   TestFaultInjector faults;
   SimulatedBus bus;
-  TestNodeT<TIdentifier, TCrc> first;
-  TestNodeT<TIdentifier, TCrc> second;
+  TestNodeT<TIdentifier, TCrc, TTxQueueFullPolicy> first;
+  TestNodeT<TIdentifier, TCrc, TTxQueueFullPolicy> second;
 };
 
 template <typename TValue>
@@ -361,6 +373,20 @@ TCrc computeTestCrc(const uint8_t* data, size_t length) {
 void scheduleExternalInjection(SimulatedBus& bus,
                                uint32_t time_us,
                                const std::vector<uint8_t>& bytes);
+
+template <typename TBus>
+void scheduleIsrByteInjection(TBus& bus,
+                              uint32_t start_time_us,
+                              const std::vector<uint8_t>& bytes,
+                              uint32_t spacing_us = 1U) {
+  for (size_t index = 0; index < bytes.size(); ++index) {
+    const uint8_t byte = bytes[index];
+    const uint32_t time_us = start_time_us + static_cast<uint32_t>(index) * spacing_us;
+    TestRuntime::scheduleAt(time_us, [&bus, byte, time_us]() {
+      bus.ingestReceivedByteFromIsr(byte, time_us);
+    });
+  }
+}
 
 void run_panbus_transport_tests();
 void run_panbus_corruption_tests();

@@ -6,6 +6,14 @@
 
 namespace {
 
+std::vector<uint8_t> makeCorruptedWireFrame(const TestFrameSpec& frame) {
+  std::vector<uint8_t> encoded = buildEncodedFrame(frame);
+  if (!encoded.empty()) {
+    encoded.back() ^= 0x01U;
+  }
+  return encoded;
+}
+
 void test_zero_length_payload_frame_is_received(void) {
   TwoNodeFixture fixture;
   static const uint8_t placeholder[] = {0};
@@ -138,6 +146,161 @@ void test_multiple_frames_in_one_serial_drain_are_received_one_by_one(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(second_frame.payload.data(), output, second_frame.payload.size());
 }
 
+void test_external_byte_ingest_accepts_one_byte_at_a_time(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec frame;
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+
+  frame.source = 9;
+  frame.destination = 2;
+  frame.payload.assign({'i', 'n', 'g', 'e', 's', 't'});
+  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
+
+  const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
+  for (size_t index = 0; index < encoded.size() - 1U; ++index) {
+    TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByte(encoded[index]));
+    TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
+  }
+
+  TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByte(encoded.back()));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(frame.payload.size()), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(frame.payload.size(), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
+}
+
+void test_isr_byte_ingest_accepts_one_byte_at_a_time(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec frame;
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+
+  frame.source = 9;
+  frame.destination = 2;
+  frame.payload.assign({'i', 's', 'r'});
+  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
+
+  const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
+  for (size_t index = 0; index < encoded.size(); ++index) {
+    TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByteFromIsr(
+        encoded[index], static_cast<uint32_t>((index + 1U) * 100U)));
+  }
+
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(frame.payload.size()), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(frame.payload.size(), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
+}
+
+void test_isr_receive_recovers_after_timeout_from_truncated_frame(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec truncated_frame;
+  TestFrameSpec valid_frame;
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+
+  truncated_frame.source = 9;
+  truncated_frame.destination = 2;
+  truncated_frame.payload.assign({'b', 'a', 'd'});
+  truncated_frame.declared_length = static_cast<uint16_t>(truncated_frame.payload.size());
+
+  valid_frame.source = 9;
+  valid_frame.destination = 2;
+  valid_frame.payload.assign({'g', 'o', 'o', 'd'});
+  valid_frame.declared_length = static_cast<uint16_t>(valid_frame.payload.size());
+
+  std::vector<uint8_t> encoded = buildEncodedFrame(truncated_frame);
+  encoded.pop_back();
+  for (size_t index = 0; index < encoded.size(); ++index) {
+    TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByteFromIsr(
+        encoded[index], 100U + static_cast<uint32_t>(index) * 50U));
+  }
+
+  fixture.advance(1000U);
+  fixture.second.bus.poll();
+  TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
+
+  encoded = buildEncodedFrame(valid_frame);
+  for (size_t index = 0; index < encoded.size(); ++index) {
+    TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByteFromIsr(
+        encoded[index], 1500U + static_cast<uint32_t>(index) * 50U));
+  }
+
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(valid_frame.payload.size()), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(valid_frame.payload.data(), output, valid_frame.payload.size());
+}
+
+void test_isr_receive_ignores_self_echo_frames(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec frame;
+
+  frame.source = 2;
+  frame.destination = 2;
+  frame.payload.assign({'e', 'c', 'h', 'o'});
+  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
+
+  const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
+  for (size_t index = 0; index < encoded.size(); ++index) {
+    TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByteFromIsr(
+        encoded[index], static_cast<uint32_t>((index + 1U) * 25U)));
+  }
+
+  TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
+}
+
+void test_isr_receive_ignores_wrong_destination(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec frame;
+
+  frame.source = 9;
+  frame.destination = 5;
+  frame.payload.assign({'n', 'o'});
+  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
+
+  const std::vector<uint8_t> encoded = buildEncodedFrame(frame);
+  for (size_t index = 0; index < encoded.size(); ++index) {
+    TEST_ASSERT_TRUE(fixture.second.bus.ingestReceivedByteFromIsr(
+        encoded[index], static_cast<uint32_t>((index + 1U) * 25U)));
+  }
+
+  TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
+}
+
+void test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame(void) {
+  TwoNodeFixture fixture;
+  TestFrameSpec corrupted_frame;
+  TestFrameSpec valid_frame;
+  TestPanBusT::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+
+  corrupted_frame.source = 9;
+  corrupted_frame.destination = 2;
+  corrupted_frame.payload.assign({'b', 'a', 'd'});
+  corrupted_frame.declared_length = static_cast<uint16_t>(corrupted_frame.payload.size());
+
+  valid_frame.source = 9;
+  valid_frame.destination = 2;
+  valid_frame.payload.assign({'o', 'k'});
+  valid_frame.declared_length = static_cast<uint16_t>(valid_frame.payload.size());
+
+  scheduleIsrByteInjection(fixture.second.bus,
+                           100U,
+                           makeCorruptedWireFrame(corrupted_frame),
+                           20U);
+  scheduleIsrByteInjection(fixture.second.bus,
+                           800U,
+                           buildEncodedFrame(valid_frame),
+                           20U);
+  fixture.advance(1500U);
+
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(valid_frame.payload.size()), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(valid_frame.payload.size(), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(valid_frame.payload.data(), output, valid_frame.payload.size());
+}
+
 }  // namespace
 
 void run_panbus_receive_tests() {
@@ -147,4 +310,10 @@ void run_panbus_receive_tests() {
   RUN_TEST(test_receive_recovers_after_timeout_from_truncated_frame);
   RUN_TEST(test_poll_only_receive_progression_handles_bytewise_arrival);
   RUN_TEST(test_multiple_frames_in_one_serial_drain_are_received_one_by_one);
+  RUN_TEST(test_external_byte_ingest_accepts_one_byte_at_a_time);
+  RUN_TEST(test_isr_byte_ingest_accepts_one_byte_at_a_time);
+  RUN_TEST(test_isr_receive_recovers_after_timeout_from_truncated_frame);
+  RUN_TEST(test_isr_receive_ignores_self_echo_frames);
+  RUN_TEST(test_isr_receive_ignores_wrong_destination);
+  RUN_TEST(test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame);
 }

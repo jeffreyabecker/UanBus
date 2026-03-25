@@ -49,24 +49,24 @@ This backlog turns the current simplification note into an implementation-orient
 
 ### 5. Layer Normal API Over Advanced Ingest API
 
-- [ ] define the normal application-facing surface around `poll()`, `send(...)`, `receive(...)`, and `available()`
-- [ ] decide whether advanced ingest hooks move to a lower-level type or remain grouped as explicitly advanced APIs
-- [ ] keep ISR/manual ingest support available for specialized integrations
+- [x] define the normal application-facing surface around `poll()`, `send(...)`, `receive(...)`, and `available()`
+- [x] decide whether advanced ingest hooks move to a lower-level type or remain grouped as explicitly advanced APIs
+- [x] keep ISR/manual ingest support available for specialized integrations
 - [ ] ensure the simplified surface is clearly presented as the default path in docs and examples
 
 ### 6. Lean Into Platform-Specific Wrappers
 
-- [ ] use concrete platform wrappers to own GPIO binding decisions
-- [ ] avoid introducing a generic public GPIO abstraction solely to smooth over platform differences
-- [ ] review the current `ArduinoUanBus` wrapper as the baseline pattern
-- [ ] decide whether additional platform-specific wrappers or aliases are needed beyond Arduino
+- [x] use concrete platform wrappers to own GPIO binding decisions
+- [x] avoid introducing a generic public GPIO abstraction solely to smooth over platform differences
+- [x] review the current `ArduinoUanBus` wrapper as the baseline pattern
+- [x] decide whether additional platform-specific wrappers or aliases are needed beyond Arduino
 
 ### 7. Reduce Template Exposure In The Common Case
 
-- [ ] decide the intended public entry point for most users: concrete wrapper, alias, facade, or a combination
-- [ ] keep `UanBusT` available for testing, policy composition, and specialized integrations
-- [ ] ensure common examples do not require users to spell `UanBusT<...>` directly
-- [ ] align naming so the advanced engine type reads as internal/advanced rather than first-contact API
+- [x] decide the intended public entry point for most users: concrete wrapper, alias, facade, or a combination
+- [x] keep `UanBusT` available for testing, policy composition, and specialized integrations
+- [x] ensure common examples do not require users to spell `UanBusT<...>` directly
+- [x] align naming so the advanced engine type reads as internal/advanced rather than first-contact API
 
 ### 8. Update Documentation And Examples
 
@@ -95,6 +95,5 @@ This backlog turns the current simplification note into an implementation-orient
 ## Open Decisions To Resolve During Implementation
 
 - whether the public frame type should be a fixed-capacity alias or remain templated internally with a concrete public alias
-- whether advanced ingest methods should stay on the same concrete wrapper under an "advanced" section or move to a lower-level type entirely
 - whether the common public entry point should be a thin facade, a concrete wrapper alias, or both
 - which existing documents should be updated immediately versus left as historical notes

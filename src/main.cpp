@@ -19,7 +19,7 @@ namespace
 
   HardwareSerial BusSerial(2);
   PanBus Network(kNodeId, BusSerial, kRs485DriverEnablePin);
-  panbus_discovery::Directory<PanBus, 16> Discovery;
+  panbus_discovery::Directory<PanBus, 0> Discovery;
 }
 
 void setup()

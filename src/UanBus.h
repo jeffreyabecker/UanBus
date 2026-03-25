@@ -41,10 +41,10 @@ private:
     int driver_enable_pin_;
 };
 
-class ArduinoUanBus : public UanBusT<2500000, HardwareSerial, ArduinoGpio, uint8_t, 512, uint16_t>
+class ArduinoUanBus : public UanBusT<2500000, HardwareSerial, ArduinoGpio, 512>
 {
 public:
-    using Base = UanBusT<2500000, HardwareSerial, ArduinoGpio, uint8_t, 512, uint16_t>;
+    using Base = UanBusT<2500000, HardwareSerial, ArduinoGpio, 512>;
 
     ArduinoUanBus(uint8_t node_id,
                   HardwareSerial &serial,

@@ -18,9 +18,9 @@ namespace uanbus_discovery
     template <typename TBus>
     struct DirectoryCommon
     {
-        using PacketView = typename TBus::PacketView;
+        using FrameView = typename TBus::FrameView;
         using Identifier = typename std::remove_cv<
-            typename std::remove_reference<decltype(std::declval<PacketView &>().source)>::type>::type;
+            typename std::remove_reference<decltype(std::declval<FrameView &>().source)>::type>::type;
 
         struct Message
         {
@@ -85,7 +85,7 @@ namespace uanbus_discovery
     {
     public:
         using Common = DirectoryCommon<TBus>;
-        using PacketView = typename Common::PacketView;
+        using FrameView = typename Common::FrameView;
         using Identifier = typename Common::Identifier;
         using Message = typename Common::Message;
 
@@ -114,23 +114,23 @@ namespace uanbus_discovery
             }
         }
 
-        bool handlePacket(TBus &bus,
-                          const PacketView &packet,
-                          uint32_t now_ms,
-                          bool auto_respond = true)
+        bool handleFrame(TBus &bus,
+                         const FrameView &frame,
+                         uint32_t now_ms,
+                         bool auto_respond = true)
         {
             Message message;
-            if (!decode(packet.payload, packet.length, message))
+            if (!decode(frame.payload, frame.length, message))
             {
                 return false;
             }
 
-            upsert(packet.source, now_ms, message.type);
+            upsert(frame.source, now_ms, message.type);
 
             if (auto_respond && message.type == EnumerationRequest &&
-                packet.destination == TBus::BroadcastId)
+                frame.destination == TBus::BroadcastId)
             {
-                sendEnumerationResponse(bus, packet.source);
+                sendEnumerationResponse(bus, frame.source);
             }
 
             return true;
@@ -224,7 +224,7 @@ namespace uanbus_discovery
     {
     public:
         using Common = DirectoryCommon<TBus>;
-        using PacketView = typename Common::PacketView;
+        using FrameView = typename Common::FrameView;
         using Identifier = typename Common::Identifier;
         using Message = typename Common::Message;
 
@@ -242,21 +242,21 @@ namespace uanbus_discovery
             bool occupied;
         };
 
-        bool handlePacket(TBus &bus,
-                          const PacketView &packet,
-                          uint32_t,
-                          bool auto_respond = true)
+        bool handleFrame(TBus &bus,
+                         const FrameView &frame,
+                         uint32_t,
+                         bool auto_respond = true)
         {
             Message message;
-            if (!decode(packet.payload, packet.length, message))
+            if (!decode(frame.payload, frame.length, message))
             {
                 return false;
             }
 
             if (auto_respond && message.type == EnumerationRequest &&
-                packet.destination == TBus::BroadcastId)
+                frame.destination == TBus::BroadcastId)
             {
-                sendEnumerationResponse(bus, packet.source);
+                sendEnumerationResponse(bus, frame.source);
             }
 
             return true;

@@ -137,26 +137,24 @@ void test_partial_write_failure_returns_false_and_releases_driver(void) {
   TEST_ASSERT_EQUAL_INT(0, TestRuntime::pinHistory().back().value);
 }
 
-void test_send_accepts_public_packet_view(void) {
+void test_send_accepts_public_frame_view(void) {
   TwoNodeFixture fixture;
-  TestUanBusT::PacketView packet = {};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView frame = {};
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
-  static const uint8_t payload[] = {'p', 'k', 't'};
+  static const uint8_t payload[] = {'f', 'r', 'm'};
 
-  packet.source = 99;
-  packet.destination = 2;
-  packet.sequence = 0x34U;
-  packet.length = sizeof(payload);
-  packet.payload = payload;
+  frame.source = 99;
+  frame.destination = 2;
+  frame.length = sizeof(payload);
+  frame.payload = payload;
 
-  TEST_ASSERT_TRUE(fixture.first.bus.send(packet));
+  TEST_ASSERT_TRUE(fixture.first.bus.send(frame));
   result.payload = output;
   result.length = sizeof(output);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(1, result.source);
   TEST_ASSERT_EQUAL_UINT(2, result.destination);
-  TEST_ASSERT_EQUAL_UINT8(0x34U, result.sequence);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
@@ -248,7 +246,7 @@ void test_colliding_sender_view_is_rewritten_to_match_bus_overlap(void) {
   TEST_ASSERT_FALSE(observer_view.empty());
 }
 
-void test_collided_valid_frames_do_not_decode_into_a_packet(void) {
+void test_collided_valid_frames_do_not_decode_into_a_frame(void) {
   ThreeNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
@@ -285,7 +283,7 @@ void test_next_valid_delimiter_recovers_after_offset_collision(void) {
   ThreeNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t recovery_payload[] = {'o', 'k'};
 
@@ -324,11 +322,11 @@ void test_next_valid_delimiter_recovers_after_offset_collision(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(recovery_payload, output, sizeof(recovery_payload));
 }
 
-void test_overlapping_transmit_attempts_keep_only_first_pending_packet(void) {
+void test_overlapping_transmit_attempts_keep_only_first_pending_frame(void) {
   ThreeNodeFixture fixture;
   static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
   static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   bool second_attempt_started = false;
   bool second_send_result = false;
@@ -425,13 +423,13 @@ void run_uanbus_channel_tests() {
   RUN_TEST(test_backoff_growth_uses_expected_contention_windows);
   RUN_TEST(test_busy_receiver_during_backoff_prevents_immediate_transmit);
   RUN_TEST(test_partial_write_failure_returns_false_and_releases_driver);
-  RUN_TEST(test_send_accepts_public_packet_view);
+  RUN_TEST(test_send_accepts_public_frame_view);
   RUN_TEST(test_sender_does_not_receive_its_own_wire_bytes_while_transmitting);
   RUN_TEST(test_simultaneous_writes_corrupt_shared_bus_bytes);
   RUN_TEST(test_staggered_writes_preserve_clean_prefix_and_tail_around_overlap);
   RUN_TEST(test_colliding_sender_view_is_rewritten_to_match_bus_overlap);
-  RUN_TEST(test_collided_valid_frames_do_not_decode_into_a_packet);
+  RUN_TEST(test_collided_valid_frames_do_not_decode_into_a_frame);
   RUN_TEST(test_next_valid_delimiter_recovers_after_offset_collision);
-  RUN_TEST(test_overlapping_transmit_attempts_keep_only_first_pending_packet);
+  RUN_TEST(test_overlapping_transmit_attempts_keep_only_first_pending_frame);
   RUN_TEST(test_three_contending_senders_serialize_without_duplicate_delivery);
 }

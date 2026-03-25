@@ -16,7 +16,7 @@ void test_available_reports_pending_payload_size(void) {
 void test_receive_copies_payload_and_metadata(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'p', 'i', 'n', 'g'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
@@ -35,7 +35,7 @@ void test_receive_marks_truncation_for_small_buffers(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'1', '2', '3', '4', '5', '6'};
   uint8_t output[3] = {};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(TestUanBusT::BroadcastId, payload, sizeof(payload)));
 

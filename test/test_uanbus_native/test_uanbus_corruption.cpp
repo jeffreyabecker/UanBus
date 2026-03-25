@@ -74,7 +74,7 @@ void test_corrupted_escape_sequence_does_not_deliver_packet(void) {
 void test_overlong_raw_frame_resets_receiver_and_allows_recovery(void) {
   TwoNodeFixture fixture;
   std::vector<uint8_t> raw_overflow(1U + 129U, 0x11U);
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'o', 'k'};
   raw_overflow[0] = 0x7EU;
@@ -91,7 +91,7 @@ void test_overlong_raw_frame_resets_receiver_and_allows_recovery(void) {
 
 void test_stray_escape_byte_times_out_and_allows_recovery(void) {
   TwoNodeFixture fixture;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'r', 'e', 'c'};
   const std::vector<uint8_t> malformed = {0x7EU, 0x7DU};

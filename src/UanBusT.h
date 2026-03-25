@@ -5,36 +5,31 @@
 #include <string.h>
 #include <type_traits>
 
-#include "UanBusCore.h"
+#include "UanBusFraming.h"
 #include "UanBusDetail.h"
 
 template <uint32_t SerialBaudRate,
           typename TSerial,
           typename TGPIO,
-          typename TIdentifier,
           size_t MTU,
-          typename TCrc,
           typename std::enable_if<uanbus_detail::IsValidUanBusConfig<TSerial,
                                                                      TGPIO,
-                                                                     TIdentifier,
                                                                      MTU,
-                                                                     SerialBaudRate,
-                                                                     TCrc>::value,
+                                                                     SerialBaudRate>::value,
                                   int>::type = 0>
 class UanBusT
 {
 public:
-    using Core = uanbus_detail::UanBusCore<TIdentifier, MTU, TCrc>;
-    using PacketView = uanbus_detail::UanBusPacketView<TIdentifier>;
-    using Packet = uanbus_detail::UanBusPacket<TIdentifier, Core::MaxPayloadSize>;
+    using Core = uanbus_detail::UanBusFraming<MTU>;
+    using FrameView = uanbus_detail::UanBusFrameView;
+    using Frame = uanbus_detail::UanBusFrame<Core::MaxPayloadSize>;
 
     static constexpr uint32_t BaudRate = SerialBaudRate;
     static constexpr size_t IdentifierBytes = Core::IdentifierBytes;
     static constexpr size_t MaxPayloadSize = Core::MaxPayloadSize;
-    static constexpr TIdentifier BroadcastId = Core::BroadcastId;
-    static constexpr uint8_t NoSequence = Core::NoSequence;
+    static constexpr uint8_t BroadcastId = Core::BroadcastId;
 
-    UanBusT(TIdentifier node_id,
+    UanBusT(uint8_t node_id,
             TSerial &serial,
             const TGPIO &gpio_adapter)
         : serial_(serial),
@@ -46,9 +41,9 @@ public:
         initializeGpioAndRandomSeed(node_id);
     }
 
-    void setNodeId(TIdentifier node_id) { core_.node_id = node_id; }
+    void setNodeId(uint8_t node_id) { core_.node_id = node_id; }
 
-    TIdentifier nodeId() const { return core_.node_id; }
+    uint8_t nodeId() const { return core_.node_id; }
 
     void poll()
     {
@@ -68,63 +63,61 @@ public:
     int available()
     {
         serviceTransport();
-        Packet packet;
-        if (!core_.peekReceivedPacket(packet))
+        Frame frame;
+        if (!core_.peekReceivedFrame(frame))
         {
             return 0;
         }
 
-        if (packet.length > MaxPayloadSize)
+        if (frame.length > MaxPayloadSize)
         {
             return -1;
         }
 
-        return static_cast<int>(packet.length);
+        return static_cast<int>(frame.length);
     }
 
-    size_t receive(PacketView &packet)
+    size_t receive(FrameView &frame)
     {
         serviceTransport();
-        Packet packet_data;
-        if (!core_.popReceivedPacket(packet_data))
+        Frame received_frame;
+        if (!core_.popReceivedFrame(received_frame))
         {
             return 0;
         }
 
-        const size_t payload_capacity = packet.length;
-        uint8_t *payload_buffer = const_cast<uint8_t *>(packet.payload);
+        const size_t payload_capacity = frame.length;
+        uint8_t *payload_buffer = const_cast<uint8_t *>(frame.payload);
 
-        packet.source = packet_data.source;
-        packet.destination = packet_data.destination;
-        packet.sequence = packet_data.sequence;
-        packet.length = packet_data.length;
+        frame.source = received_frame.source;
+        frame.destination = received_frame.destination;
+        frame.length = received_frame.length;
 
         const size_t bytes_to_copy =
-            payload_buffer != NULL && payload_capacity < packet_data.length ? payload_capacity : packet_data.length;
+            payload_buffer != NULL && payload_capacity < received_frame.length ? payload_capacity : received_frame.length;
         if (bytes_to_copy != 0)
         {
-            memcpy(payload_buffer, packet_data.payload, bytes_to_copy);
+            memcpy(payload_buffer, received_frame.payload, bytes_to_copy);
         }
 
         return bytes_to_copy;
     }
 
-    bool send(TIdentifier destination,
+    bool send(uint8_t destination,
               const uint8_t *payload,
-              size_t payload_length,
-              uint8_t sequence = NoSequence)
+              size_t payload_length)
     {
         if (payload == NULL || payload_length > MaxPayloadSize)
         {
             return false;
         }
 
-        return sendPacket(destination, payload, payload_length, sequence);
+        return sendFrame(destination, payload, payload_length);
     }
 
-    bool send(const PacketView &packet)
+    bool send(const FrameView &frame)
     {
-        return sendPacket(packet);
+        return sendFrame(frame);
     }
 
 private:
@@ -138,44 +131,43 @@ private:
     static constexpr uint16_t MaxBackoffSlots = 16U;
     static constexpr uint8_t MaxRetries = 4U;
 
-    bool sendPacket(TIdentifier destination,
-                    const uint8_t *payload,
-                    size_t payload_length,
-                    uint8_t sequence)
+    bool sendFrame(uint8_t destination,
+                   const uint8_t *payload,
+                   size_t payload_length)
     {
-        Packet outbound_packet;
-        if (!core_.makeOutboundPacket(destination, payload, payload_length, sequence, outbound_packet))
+        Frame outbound_frame;
+        if (!core_.makeOutboundFrame(destination, payload, payload_length, outbound_frame))
         {
             return false;
         }
 
-        return sendPacket(outbound_packet);
+        return sendFrame(outbound_frame);
     }
 
-    bool sendPacket(const PacketView &packet)
+    bool sendFrame(const FrameView &frame)
     {
-        Packet outbound_packet;
-        if (!core_.copyOutboundPacket(packet, outbound_packet))
+        Frame outbound_frame;
+        if (!core_.copyOutboundFrame(frame, outbound_frame))
         {
             return false;
         }
 
-        return sendPacket(outbound_packet);
+        return sendFrame(outbound_frame);
     }
 
-    bool sendPacket(const Packet &packet)
+    bool sendFrame(const Frame &frame)
     {
         size_t encoded_frame_length = 0;
         uint8_t encoded_frame[Core::MaxEncodedFrameSize];
-        if (!core_.encodePacket(packet, encoded_frame, encoded_frame_length))
+        if (!core_.encodeFrame(frame, encoded_frame, encoded_frame_length))
         {
             return false;
         }
 
-        return sendFrame(encoded_frame, encoded_frame_length);
+        return transmitFrame(encoded_frame, encoded_frame_length);
     }
 
-    bool sendFrame(const uint8_t *encoded_frame, size_t encoded_frame_length)
+    bool transmitFrame(const uint8_t *encoded_frame, size_t encoded_frame_length)
     {
         for (uint8_t attempt = 0; attempt <= MaxRetries; ++attempt)
         {
@@ -324,7 +316,7 @@ private:
         return ceilDivide(bits * 1000000UL, BaudRate);
     }
 
-    void initializeGpioAndRandomSeed(TIdentifier node_id)
+    void initializeGpioAndRandomSeed(uint8_t node_id)
     {
         const uint32_t seed_time_us = gpio_.micros();
         setTxEnabled(false);

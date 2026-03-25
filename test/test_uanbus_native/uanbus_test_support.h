@@ -119,13 +119,11 @@ struct TestFrameSpec {
   TestFrameSpec()
       : source(0),
         destination(0),
-        sequence(0),
         version(1),
         declared_length(0) {}
 
   uint8_t source;
   uint8_t destination;
-  uint8_t sequence;
   uint8_t version;
   uint16_t declared_length;
   std::vector<uint8_t> payload;
@@ -187,16 +185,8 @@ class SimulatedBusSerial {
   std::deque<uint8_t> received_;
 };
 
-using TestUanBusT = UanBusT<115200, SimulatedBusSerial, TestGpio, uint8_t, 128, uint16_t>;
-
-template <typename TIdentifier,
-          typename TCrc>
-using UanBusTestType = UanBusT<115200,
-                               SimulatedBusSerial,
-                               TestGpio,
-                               TIdentifier,
-                               128,
-                               TCrc>;
+using TestUanBusT = UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
+using UanBusTestType = UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
 
 struct TestNode {
   SimulatedBusSerial serial;
@@ -282,51 +272,6 @@ class FourNodeFixture {
   TestNode fourth;
 };
 
-template <typename TIdentifier,
-          typename TCrc>
-struct TestNodeT {
-  SimulatedBusSerial serial;
-  UanBusTestType<TIdentifier,
-                 TCrc>
-      bus;
-
-  TestNodeT(SimulatedBus& shared_bus, TIdentifier node_id, int driver_enable_pin)
-      : serial(shared_bus, driver_enable_pin),
-        bus(node_id, serial, TestGpio(driver_enable_pin)) {}
-};
-
-template <typename TIdentifier,
-          typename TCrc>
-class TwoNodeFixtureT {
- public:
-  TwoNodeFixtureT(TIdentifier first_id,
-                  TIdentifier second_id,
-                  int first_driver_enable_pin = 7,
-                  int second_driver_enable_pin = 8)
-      : bus(&faults),
-        first(bus, first_id, first_driver_enable_pin),
-        second(bus, second_id, second_driver_enable_pin) {
-    reset();
-  }
-
-  void reset() {
-    faults.reset();
-    TestRuntime::reset();
-    bus.clearTransmissions();
-  }
-
-  void advance(uint32_t duration_us) { TestRuntime::advance(duration_us); }
-
-  TestFaultInjector faults;
-  SimulatedBus bus;
-  TestNodeT<TIdentifier,
-      TCrc>
-      first;
-  TestNodeT<TIdentifier,
-      TCrc>
-      second;
-};
-
 template <typename TValue>
 TValue readLittleEndianValue(const uint8_t* buffer) {
   using UnsignedValue = typename std::make_unsigned<TValue>::type;
@@ -339,42 +284,21 @@ TValue readLittleEndianValue(const uint8_t* buffer) {
 
 std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec);
 std::vector<uint8_t> decodeWireFrame(const std::vector<uint8_t>& encoded);
-template <typename TCrc>
-TCrc computeTestCrc(const uint8_t* data, size_t length) {
-  const uint32_t width = static_cast<uint32_t>(sizeof(TCrc) * 8U);
-  const uint64_t top_bit = 1ULL << (width - 1U);
-  const uint64_t mask = (1ULL << width) - 1ULL;
-  uint64_t crc = mask;
-
-  uint64_t polynomial = 0x1021U;
-  switch (sizeof(TCrc)) {
-    case 1:
-      polynomial = 0x07U;
-      break;
-    case 2:
-      polynomial = 0x1021U;
-      break;
-    case 4:
-      polynomial = 0x04C11DB7UL;
-      break;
-    default:
-      polynomial = 0x1021U;
-      break;
-  }
+inline uint16_t computeTestCrc16(const uint8_t* data, size_t length) {
+  uint16_t crc = 0xFFFFU;
 
   for (size_t index = 0; index < length; ++index) {
-    crc ^= static_cast<uint64_t>(data[index]) << (width - 8U);
+    crc ^= static_cast<uint16_t>(data[index]) << 8U;
     for (uint8_t bit = 0; bit < 8U; ++bit) {
-      if ((crc & top_bit) != 0U) {
-        crc = (crc << 1U) ^ polynomial;
+      if ((crc & 0x8000U) != 0U) {
+        crc = static_cast<uint16_t>((crc << 1U) ^ 0x1021U);
       } else {
-        crc <<= 1U;
+        crc = static_cast<uint16_t>(crc << 1U);
       }
-      crc &= mask;
     }
   }
 
-  return static_cast<TCrc>(crc & mask);
+  return crc;
 }
 
 void scheduleExternalInjection(SimulatedBus& bus,

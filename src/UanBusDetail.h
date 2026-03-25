@@ -120,15 +120,13 @@ namespace uanbus_detail
 
     template <typename TSerial,
               typename TGPIO,
-              typename TIdentifier,
               size_t MTU,
-              uint32_t SerialBaudRate,
-              typename TCrc>
+              uint32_t SerialBaudRate>
     struct IsValidUanBusConfig
         : std::integral_constant<
               bool,
-              (MTU - (1U + 1U + sizeof(TIdentifier) + sizeof(TIdentifier) +
-                      sizeof(uint16_t) + sizeof(TCrc)) <=
+              (MTU - (1U + 1U + sizeof(uint8_t) + sizeof(uint8_t) +
+                  sizeof(uint16_t) + sizeof(uint16_t)) <=
                static_cast<size_t>(std::numeric_limits<int>::max())) &&
                   HasSerialWrite<TSerial>::value &&
                   HasSerialReadBytes<TSerial>::value &&
@@ -142,14 +140,9 @@ namespace uanbus_detail
                   HasDelayMicroseconds<TGPIO>::value &&
                   HasRandomSeed<TGPIO>::value &&
                   HasRandom<TGPIO>::value &&
-                  std::is_integral<TIdentifier>::value &&
-                  std::is_unsigned<TIdentifier>::value &&
-                  std::is_integral<TCrc>::value &&
-                  std::is_unsigned<TCrc>::value &&
-                  (sizeof(TCrc) <= 4U) &&
                   (SerialBaudRate > 0U) &&
-                  (MTU > (1U + 1U + sizeof(TIdentifier) + sizeof(TIdentifier) +
-                          sizeof(uint16_t) + sizeof(TCrc)))>
+                  (MTU > (1U + 1U + sizeof(uint8_t) + sizeof(uint8_t) +
+                      sizeof(uint16_t) + sizeof(uint16_t)))>
     {
     };
 } // namespace uanbus_detail

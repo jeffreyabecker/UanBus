@@ -8,51 +8,44 @@
 
 namespace uanbus_detail
 {
-    template <typename TIdentifier>
-    struct UanBusPacketView
+    struct UanBusFrameView
     {
-        TIdentifier source;
-        TIdentifier destination;
-        uint8_t sequence;
+        uint8_t source;
+        uint8_t destination;
         size_t length;
         const uint8_t *payload;
     };
 
-    template <typename TIdentifier, size_t TPayloadCapacity>
-    struct UanBusPacket
+    template <size_t TPayloadCapacity>
+    struct UanBusFrame
     {
         static constexpr size_t PayloadCapacity = TPayloadCapacity;
 
-        TIdentifier source;
-        TIdentifier destination;
-        uint8_t sequence;
+        uint8_t source;
+        uint8_t destination;
         size_t length;
         uint8_t payload[TPayloadCapacity];
     };
 
-    template <typename TIdentifier,
-              size_t MTU,
-              typename TCrc>
-    class UanBusCore
+    template <size_t MTU>
+    class UanBusFraming
     {
     public:
-        static constexpr size_t IdentifierBytes = sizeof(TIdentifier);
+        static constexpr size_t IdentifierBytes = sizeof(uint8_t);
         static constexpr size_t MaxPayloadSize =
-            MTU - (1 + 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t) + sizeof(TCrc));
-        static constexpr TIdentifier BroadcastId =
-            std::numeric_limits<TIdentifier>::max();
-        static constexpr uint8_t NoSequence = 0;
+            MTU - (1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t) + sizeof(uint16_t));
+        static constexpr uint8_t BroadcastId = std::numeric_limits<uint8_t>::max();
         static constexpr size_t MaxEncodedFrameSize = 1 + (MTU * 2U);
 
-        using PacketView = UanBusPacketView<TIdentifier>;
-        using Packet = UanBusPacket<TIdentifier, MaxPayloadSize>;
+        using FrameView = UanBusFrameView;
+        using Frame = UanBusFrame<MaxPayloadSize>;
 
-        TIdentifier node_id;
+        uint8_t node_id;
 
-        explicit UanBusCore(TIdentifier node_id)
+        explicit UanBusFraming(uint8_t node_id)
             : node_id(node_id),
               buffered_frame_size_(0),
-              has_buffered_packet_(false),
+                            has_buffered_frame_(false),
               receiving_frame_(false),
               escaping_(false),
               frame_length_(0),
@@ -115,7 +108,7 @@ namespace uanbus_detail
                     return true;
                 }
 
-                frame_length_ = HeaderSize + payload_length + sizeof(TCrc);
+                frame_length_ = HeaderSize + payload_length + sizeof(uint16_t);
                 if (frame_length_ > MTU)
                 {
                     resetReceiveState();
@@ -128,8 +121,8 @@ namespace uanbus_detail
                 receiving_frame_ = false;
                 escaping_ = false;
                 frame_length_ = 0;
-                has_buffered_packet_ = acceptFrame(buffered_frame_bytes_, buffered_frame_size_);
-                if (!has_buffered_packet_)
+                has_buffered_frame_ = acceptFrame(buffered_frame_bytes_, buffered_frame_size_);
+                if (!has_buffered_frame_)
                 {
                     buffered_frame_size_ = 0;
                 }
@@ -138,85 +131,81 @@ namespace uanbus_detail
             return true;
         }
 
-        bool peekReceivedPacket(Packet &packet) const
+        bool peekReceivedFrame(Frame &frame) const
         {
-            if (!has_buffered_packet_)
+            if (!has_buffered_frame_)
             {
                 return false;
             }
 
             const uint8_t *frame_bytes = buffered_frame_bytes_;
-            const size_t source_offset = 2;
+            const size_t source_offset = 1;
             const size_t destination_offset = source_offset + IdentifierBytes;
             const size_t length_offset = destination_offset + IdentifierBytes;
             const size_t payload_offset = length_offset + sizeof(uint16_t);
 
-            packet.source = readLittleEndian<TIdentifier>(&frame_bytes[source_offset]);
-            packet.destination = readLittleEndian<TIdentifier>(&frame_bytes[destination_offset]);
-            packet.sequence = frame_bytes[1];
-            packet.length = readLittleEndian<uint16_t>(&frame_bytes[length_offset]);
-            if (packet.length != 0)
+            frame.source = frame_bytes[source_offset];
+            frame.destination = frame_bytes[destination_offset];
+            frame.length = readLittleEndian<uint16_t>(&frame_bytes[length_offset]);
+            if (frame.length != 0)
             {
-                memcpy(packet.payload, &frame_bytes[payload_offset], packet.length);
+                memcpy(frame.payload, &frame_bytes[payload_offset], frame.length);
             }
             return true;
         }
 
-        bool popReceivedPacket(Packet &packet)
+        bool popReceivedFrame(Frame &frame)
         {
-            if (!has_buffered_packet_)
+            if (!has_buffered_frame_)
             {
                 return false;
             }
 
-            const bool has_packet = peekReceivedPacket(packet);
-            clearBufferedPacket();
-            return has_packet;
+            const bool has_frame = peekReceivedFrame(frame);
+            clearBufferedFrame();
+            return has_frame;
         }
 
-        bool makeOutboundPacket(TIdentifier destination,
-                                const uint8_t *payload,
-                                size_t payload_length,
-                                uint8_t sequence,
-                                Packet &packet) const
+        bool makeOutboundFrame(uint8_t destination,
+                               const uint8_t *payload,
+                               size_t payload_length,
+                               Frame &frame) const
         {
             if (payload == NULL || payload_length > MaxPayloadSize)
             {
                 return false;
             }
 
-            packet.source = node_id;
-            packet.destination = destination;
-            packet.sequence = sequence;
-            packet.length = payload_length;
+            frame.source = node_id;
+            frame.destination = destination;
+            frame.length = payload_length;
             if (payload_length != 0)
             {
-                memcpy(packet.payload, payload, payload_length);
+                memcpy(frame.payload, payload, payload_length);
             }
 
             return true;
         }
 
-        bool copyOutboundPacket(const Packet &input, Packet &packet) const
+        bool copyOutboundFrame(const Frame &input, Frame &frame) const
         {
             if (input.length > MaxPayloadSize)
             {
                 return false;
             }
 
-            packet.source = node_id;
-            packet.destination = input.destination;
-            packet.sequence = input.sequence;
-            packet.length = input.length;
-            if (packet.length != 0)
+            frame.source = node_id;
+            frame.destination = input.destination;
+            frame.length = input.length;
+            if (frame.length != 0)
             {
-                memcpy(packet.payload, input.payload, packet.length);
+                memcpy(frame.payload, input.payload, frame.length);
             }
 
             return true;
         }
 
-        bool copyOutboundPacket(const PacketView &input, Packet &packet) const
+        bool copyOutboundFrame(const FrameView &input, Frame &frame) const
         {
             if (input.length > MaxPayloadSize)
             {
@@ -228,23 +217,22 @@ namespace uanbus_detail
                 return false;
             }
 
-            packet.source = node_id;
-            packet.destination = input.destination;
-            packet.sequence = input.sequence;
-            packet.length = input.length;
-            if (packet.length != 0)
+            frame.source = node_id;
+            frame.destination = input.destination;
+            frame.length = input.length;
+            if (frame.length != 0)
             {
-                memcpy(packet.payload, input.payload, packet.length);
+                memcpy(frame.payload, input.payload, frame.length);
             }
 
             return true;
         }
 
-        bool encodePacket(const Packet &packet,
-                          uint8_t *encoded_frame,
-                          size_t &encoded_size) const
+        bool encodeFrame(const Frame &frame,
+                         uint8_t *encoded_frame,
+                         size_t &encoded_size) const
         {
-            if (packet.length > MaxPayloadSize)
+            if (frame.length > MaxPayloadSize)
             {
                 return false;
             }
@@ -257,23 +245,22 @@ namespace uanbus_detail
 
             uint64_t crc = initialCrcValue();
             if (!appendChecksummedFrameByte(encoded_frame, encoded_size, crc, ProtocolVersion) ||
-                !appendChecksummedFrameByte(encoded_frame, encoded_size, crc, packet.sequence) ||
-                !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, packet.source) ||
-                !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, packet.destination) ||
-                !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, static_cast<uint16_t>(packet.length)))
+                !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.source) ||
+                !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.destination) ||
+                !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, static_cast<uint16_t>(frame.length)))
             {
                 return false;
             }
 
-            for (size_t index = 0; index < packet.length; ++index)
+            for (size_t index = 0; index < frame.length; ++index)
             {
-                if (!appendChecksummedFrameByte(encoded_frame, encoded_size, crc, packet.payload[index]))
+                if (!appendChecksummedFrameByte(encoded_frame, encoded_size, crc, frame.payload[index]))
                 {
                     return false;
                 }
             }
 
-            const TCrc frame_crc = finalizeCrcValue(crc);
+            const uint16_t frame_crc = finalizeCrcValue(crc);
             if (!appendLittleEndianFrameValue(encoded_frame, encoded_size, frame_crc))
             {
                 return false;
@@ -288,8 +275,8 @@ namespace uanbus_detail
         static constexpr uint8_t EscapeXor = 0x20;
         static constexpr uint8_t ProtocolVersion = 1;
         static constexpr size_t HeaderSize =
-            1 + 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
-        static constexpr size_t MinimumFrameSize = HeaderSize + sizeof(TCrc);
+            1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
+        static constexpr size_t MinimumFrameSize = HeaderSize + sizeof(uint16_t);
 
         static uint32_t elapsedMicros(uint32_t start_us, uint32_t now_us)
         {
@@ -298,7 +285,7 @@ namespace uanbus_detail
 
         void startFrame(uint32_t timestamp_us)
         {
-            if (has_buffered_packet_)
+            if (has_buffered_frame_)
             {
                 return;
             }
@@ -322,22 +309,21 @@ namespace uanbus_detail
                 return false;
             }
 
-            const size_t crc_offset = frame_size - sizeof(TCrc);
-            const TCrc expected_crc = readLittleEndian<TCrc>(&frame_bytes[crc_offset]);
-            const TCrc computed_crc = computeCrc(frame_bytes, crc_offset);
+            const size_t crc_offset = frame_size - sizeof(uint16_t);
+            const uint16_t expected_crc = readLittleEndian<uint16_t>(&frame_bytes[crc_offset]);
+            const uint16_t computed_crc = computeCrc(frame_bytes, crc_offset);
             if (computed_crc != expected_crc)
             {
                 return false;
             }
 
-            const size_t source_offset = 2;
+            const size_t source_offset = 1;
             const size_t destination_offset = source_offset + IdentifierBytes;
             const size_t length_offset = destination_offset + IdentifierBytes;
             const uint16_t payload_length =
                 readLittleEndian<uint16_t>(&frame_bytes[length_offset]);
-            const TIdentifier source = readLittleEndian<TIdentifier>(&frame_bytes[source_offset]);
-            const TIdentifier destination =
-                readLittleEndian<TIdentifier>(&frame_bytes[destination_offset]);
+            const uint8_t source = frame_bytes[source_offset];
+            const uint8_t destination = frame_bytes[destination_offset];
 
             if (source == node_id)
             {
@@ -357,21 +343,21 @@ namespace uanbus_detail
             receiving_frame_ = false;
             escaping_ = false;
             frame_length_ = 0;
-            if (!has_buffered_packet_)
+            if (!has_buffered_frame_)
             {
                 buffered_frame_size_ = 0;
             }
         }
 
-        void clearBufferedPacket()
+        void clearBufferedFrame()
         {
-            has_buffered_packet_ = false;
+            has_buffered_frame_ = false;
             buffered_frame_size_ = 0;
         }
 
         static constexpr size_t payloadStartOffset()
         {
-            return 2 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
+            return 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
         }
 
         template <typename TValue>
@@ -386,25 +372,14 @@ namespace uanbus_detail
             return static_cast<TValue>(raw_value);
         }
 
-        static uint32_t crcPolynomial()
+        static constexpr uint32_t crcPolynomial()
         {
-            switch (sizeof(TCrc))
-            {
-            case 1:
-                return 0x07U;
-            case 2:
-                return 0x1021U;
-            case 4:
-                return 0x04C11DB7UL;
-            default:
-                return 0x1021U;
-            }
+            return 0x1021U;
         }
 
-        static uint64_t crcMaskValue()
+        static constexpr uint64_t crcMaskValue()
         {
-            const uint32_t width = static_cast<uint32_t>(sizeof(TCrc) * 8U);
-            return (1ULL << width) - 1ULL;
+            return 0xFFFFULL;
         }
 
         static uint64_t initialCrcValue()
@@ -414,7 +389,7 @@ namespace uanbus_detail
 
         static uint64_t updateCrcByte(uint64_t crc, uint8_t byte)
         {
-            const uint32_t width = static_cast<uint32_t>(sizeof(TCrc) * 8U);
+            static constexpr uint32_t width = 16U;
             const uint64_t top_bit = 1ULL << (width - 1U);
             const uint64_t mask = crcMaskValue();
             const uint64_t polynomial = crcPolynomial();
@@ -436,12 +411,12 @@ namespace uanbus_detail
             return crc;
         }
 
-        static TCrc finalizeCrcValue(uint64_t crc)
+        static uint16_t finalizeCrcValue(uint64_t crc)
         {
-            return static_cast<TCrc>(crc & crcMaskValue());
+            return static_cast<uint16_t>(crc & crcMaskValue());
         }
 
-        static TCrc computeCrc(const uint8_t *data, size_t length)
+        static uint16_t computeCrc(const uint8_t *data, size_t length)
         {
             uint64_t crc = initialCrcValue();
 
@@ -528,7 +503,7 @@ namespace uanbus_detail
 
         size_t buffered_frame_size_;
         uint8_t buffered_frame_bytes_[MTU];
-        bool has_buffered_packet_;
+        bool has_buffered_frame_;
         bool receiving_frame_;
         bool escaping_;
         size_t frame_length_;

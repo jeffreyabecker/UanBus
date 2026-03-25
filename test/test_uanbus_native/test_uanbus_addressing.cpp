@@ -15,7 +15,7 @@ void test_wrong_destination_is_ignored(void) {
 void test_broadcast_delivery_reaches_other_nodes(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'b', 'u', 's'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(TestUanBusT::BroadcastId, payload, sizeof(payload)));
@@ -40,11 +40,11 @@ void test_self_echo_frame_is_ignored(void) {
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 }
 
-void test_pending_packet_blocks_next_valid_packet(void) {
+void test_pending_frame_blocks_next_valid_frame(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'1', 's', 't'};
   static const uint8_t second_payload[] = {'2', 'n', 'd'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
@@ -58,11 +58,11 @@ void test_pending_packet_blocks_next_valid_packet(void) {
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 }
 
-void test_next_packet_is_accepted_after_receive(void) {
+void test_next_frame_is_accepted_after_receive(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'a'};
   static const uint8_t second_payload[] = {'b', 'b'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
@@ -79,6 +79,6 @@ void run_uanbus_addressing_tests() {
   RUN_TEST(test_wrong_destination_is_ignored);
   RUN_TEST(test_broadcast_delivery_reaches_other_nodes);
   RUN_TEST(test_self_echo_frame_is_ignored);
-  RUN_TEST(test_pending_packet_blocks_next_valid_packet);
-  RUN_TEST(test_next_packet_is_accepted_after_receive);
+  RUN_TEST(test_pending_frame_blocks_next_valid_frame);
+  RUN_TEST(test_next_frame_is_accepted_after_receive);
 }

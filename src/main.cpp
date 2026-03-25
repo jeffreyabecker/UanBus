@@ -66,25 +66,25 @@ void loop()
     Serial.println(sent ? "RS485 broadcast sent" : "RS485 broadcast deferred");
   }
 
-  UanBus::PacketView packet;
+  UanBus::FrameView frame;
   uint8_t payload[UanBus::MaxPayloadSize];
-  packet.payload = payload;
-  packet.length = sizeof(payload);
-  if (Network.receive(packet) != 0)
+  frame.payload = payload;
+  frame.length = sizeof(payload);
+  if (Network.receive(frame) != 0)
   {
-    if (Discovery.handlePacket(Network, packet, static_cast<uint32_t>(now_ms)))
+    if (Discovery.handleFrame(Network, frame, static_cast<uint32_t>(now_ms)))
     {
       Serial.print("Discovery update from ");
-      Serial.println(packet.source);
+      Serial.println(frame.source);
       return;
     }
 
     Serial.print("RX from ");
-    Serial.print(packet.source);
+    Serial.print(frame.source);
     Serial.print(" len=");
-    Serial.print(packet.length);
+    Serial.print(frame.length);
     Serial.print(" data=");
-    Serial.write(packet.payload, packet.length);
+    Serial.write(frame.payload, frame.length);
     Serial.println();
   }
 }

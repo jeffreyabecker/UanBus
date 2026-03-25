@@ -17,7 +17,7 @@ std::vector<uint8_t> makeCorruptedWireFrame(const TestFrameSpec& frame) {
 void test_zero_length_payload_frame_is_received(void) {
   TwoNodeFixture fixture;
   static const uint8_t placeholder[] = {0};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[1] = {0xFFU};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, placeholder, 0));
@@ -32,7 +32,7 @@ void test_maximum_payload_round_trip(void) {
   TwoNodeFixture fixture;
   std::vector<uint8_t> payload(TestUanBusT::MaxPayloadSize);
   std::vector<uint8_t> output(TestUanBusT::MaxPayloadSize);
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
 
   for (size_t index = 0; index < payload.size(); ++index) {
     payload[index] = static_cast<uint8_t>(index & 0xFFU);
@@ -50,7 +50,7 @@ void test_maximum_payload_round_trip(void) {
 void test_escaped_payload_bytes_round_trip(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {0x7EU, 0x7DU, 'x'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
@@ -64,7 +64,7 @@ void test_receive_recovers_after_timeout_from_truncated_frame(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'b', 'a', 'd'};
   static const uint8_t second_payload[] = {'g', 'o', 'o', 'd'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   fixture.faults.truncateDelivery(3);
@@ -85,7 +85,7 @@ void test_receive_recovers_after_timeout_from_truncated_frame(void) {
 void test_poll_only_receive_progression_handles_bytewise_arrival(void) {
   TwoNodeFixture fixture;
   TestFrameSpec frame;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   frame.source = 9;
   frame.destination = 2;
@@ -116,11 +116,11 @@ void test_poll_only_receive_progression_handles_bytewise_arrival(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(frame.payload.data(), output, frame.payload.size());
 }
 
-void test_multiple_frames_in_one_serial_drain_keep_only_first_pending_packet(void) {
+void test_multiple_frames_in_one_serial_drain_keep_only_first_pending_frame(void) {
   TwoNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
   std::vector<uint8_t> encoded;
 
@@ -152,12 +152,12 @@ void test_multiple_frames_in_one_serial_drain_keep_only_first_pending_packet(voi
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 }
 
-void test_receive_buffer_drops_frames_while_packet_is_pending(void) {
+void test_receive_buffer_drops_frames_while_frame_is_pending(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'1'};
   static const uint8_t second_payload[] = {'2'};
   static const uint8_t third_payload[] = {'3'};
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
@@ -177,7 +177,7 @@ void test_receive_buffer_drops_frames_while_packet_is_pending(void) {
 void test_external_byte_ingest_accepts_one_byte_at_a_time(void) {
   TwoNodeFixture fixture;
   TestFrameSpec frame;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   frame.source = 9;
@@ -203,7 +203,7 @@ void test_external_byte_ingest_accepts_one_byte_at_a_time(void) {
 void test_isr_byte_ingest_accepts_one_byte_at_a_time(void) {
   TwoNodeFixture fixture;
   TestFrameSpec frame;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   frame.source = 9;
@@ -229,7 +229,7 @@ void test_isr_receive_recovers_after_timeout_from_truncated_frame(void) {
   TwoNodeFixture fixture;
   TestFrameSpec truncated_frame;
   TestFrameSpec valid_frame;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   truncated_frame.source = 9;
@@ -306,7 +306,7 @@ void test_isr_receive_drops_corrupted_frame_and_accepts_next_valid_frame(void) {
   TwoNodeFixture fixture;
   TestFrameSpec corrupted_frame;
   TestFrameSpec valid_frame;
-  TestUanBusT::PacketView result;
+  TestUanBusT::FrameView result;
   uint8_t output[TestUanBusT::MaxPayloadSize] = {};
 
   corrupted_frame.source = 9;
@@ -345,8 +345,8 @@ void run_uanbus_receive_tests() {
   RUN_TEST(test_escaped_payload_bytes_round_trip);
   RUN_TEST(test_receive_recovers_after_timeout_from_truncated_frame);
   RUN_TEST(test_poll_only_receive_progression_handles_bytewise_arrival);
-  RUN_TEST(test_multiple_frames_in_one_serial_drain_keep_only_first_pending_packet);
-  RUN_TEST(test_receive_buffer_drops_frames_while_packet_is_pending);
+  RUN_TEST(test_multiple_frames_in_one_serial_drain_keep_only_first_pending_frame);
+  RUN_TEST(test_receive_buffer_drops_frames_while_frame_is_pending);
   RUN_TEST(test_external_byte_ingest_accepts_one_byte_at_a_time);
   RUN_TEST(test_isr_byte_ingest_accepts_one_byte_at_a_time);
   RUN_TEST(test_isr_receive_recovers_after_timeout_from_truncated_frame);

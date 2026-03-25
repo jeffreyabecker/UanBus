@@ -74,10 +74,10 @@ public:
           node_id_(node_id),
           rx_frame_queue_(),
           tx_packet_queue_(),
+                    rx_active_frame_(NULL),
           rx_frame_admission_slots_(0),
           receiving_(false),
           escaping_(false),
-          raw_length_(0),
           expected_length_(0),
           last_rx_byte_us_(0)
     {
@@ -461,11 +461,8 @@ private:
     {
         if (byte == FrameDelimiter)
         {
-            receiving_ = true;
-            escaping_ = false;
-            raw_length_ = 0;
-            expected_length_ = 0;
-            last_rx_byte_us_ = timestamp_us;
+            resetReceiverLocked();
+            beginReceiveFrameLocked(timestamp_us);
             return true;
         }
 
@@ -487,19 +484,20 @@ private:
 
         last_rx_byte_us_ = timestamp_us;
 
-        if (raw_length_ >= MTU)
+        if (rx_active_frame_ == NULL || rx_active_frame_->length >= MTU)
         {
             resetReceiverLocked();
             return true;
         }
 
-        rx_raw_buffer_[raw_length_++] = byte;
+        RawReceiveFrame &frame = *rx_active_frame_;
+        frame.raw_frame[frame.length++] = byte;
 
-        if (expected_length_ == 0 && raw_length_ >= HeaderSize)
+        if (expected_length_ == 0 && frame.length >= HeaderSize)
         {
             const size_t payload_offset = payloadOffset();
             const uint16_t payload_length =
-                readLittleEndian<uint16_t>(&rx_raw_buffer_[payload_offset - sizeof(uint16_t)]);
+                readLittleEndian<uint16_t>(&frame.raw_frame[payload_offset - sizeof(uint16_t)]);
 
             if (payload_length > MaxPayloadSize)
             {
@@ -515,7 +513,7 @@ private:
             }
         }
 
-        if (expected_length_ != 0 && raw_length_ == expected_length_)
+        if (expected_length_ != 0 && frame.length == expected_length_)
         {
             const bool queued = queueReceivedFrameLocked();
             resetReceiverLocked();
@@ -527,31 +525,47 @@ private:
 
     bool queueReceivedFrameLocked()
     {
-        if (rx_frame_admission_slots_ == 0)
+        if (rx_active_frame_ == NULL)
         {
-            if (!rx_frame_queue_.empty())
-            {
-                return false;
-            }
-
-            rx_frame_admission_slots_ = MaxReceiveQueueDepth;
+            return false;
         }
 
-        RawReceiveFrame frame;
-        frame.length = raw_length_;
-        if (frame.length != 0)
-        {
-            memcpy(frame.raw_frame, rx_raw_buffer_, frame.length);
-        }
-
-        if (!rx_frame_queue_.push(frame))
+        if (!rx_frame_queue_.commitReservedTail())
         {
             rx_frame_admission_slots_ = 0;
             return false;
         }
 
+        rx_active_frame_ = NULL;
         --rx_frame_admission_slots_;
         return true;
+    }
+
+    void beginReceiveFrameLocked(uint32_t timestamp_us)
+    {
+        if (rx_frame_admission_slots_ == 0)
+        {
+            if (!rx_frame_queue_.empty())
+            {
+                return;
+            }
+
+            rx_frame_admission_slots_ = MaxReceiveQueueDepth;
+        }
+
+        RawReceiveFrame *frame = NULL;
+        if (!rx_frame_queue_.reserveTail(frame))
+        {
+            rx_frame_admission_slots_ = 0;
+            return;
+        }
+
+        frame->length = 0;
+        rx_active_frame_ = frame;
+        receiving_ = true;
+        escaping_ = false;
+        expected_length_ = 0;
+        last_rx_byte_us_ = timestamp_us;
     }
 
     void closeReceiveAdmissionWindowLocked()
@@ -923,9 +937,14 @@ private:
 
     void resetReceiverLocked()
     {
+        if (rx_active_frame_ != NULL)
+        {
+            rx_frame_queue_.discardReservedTail();
+            rx_active_frame_ = NULL;
+        }
+
         receiving_ = false;
         escaping_ = false;
-        raw_length_ = 0;
         expected_length_ = 0;
     }
 
@@ -1067,11 +1086,10 @@ private:
     TIdentifier node_id_;
     PanBusRingBuffer<RawReceiveFrame, MaxReceiveQueueDepth> rx_frame_queue_;
     PanBusRingBuffer<Packet, MaxTransmitQueueDepth> tx_packet_queue_;
+    RawReceiveFrame *rx_active_frame_;
     size_t rx_frame_admission_slots_;
     bool receiving_;
     bool escaping_;
-    size_t raw_length_;
     size_t expected_length_;
     uint32_t last_rx_byte_us_;
-    uint8_t rx_raw_buffer_[MTU];
 };

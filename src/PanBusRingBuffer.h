@@ -11,7 +11,8 @@ public:
     PanBusRingBuffer()
         : head_(0),
           tail_(0),
-          size_(0)
+                    size_(0),
+                    has_reserved_tail_(false)
     {
     }
 
@@ -23,16 +24,19 @@ public:
 
     bool full() const { return size_ == Capacity; }
 
+    bool hasReservedTail() const { return has_reserved_tail_; }
+
     void clear()
     {
         head_ = 0;
         tail_ = 0;
         size_ = 0;
+        has_reserved_tail_ = false;
     }
 
     bool push(const TValue &value)
     {
-        if (full())
+        if (has_reserved_tail_ || !canWrite())
         {
             return false;
         }
@@ -67,7 +71,49 @@ public:
         return true;
     }
 
+    bool reserveTail(TValue *&value)
+    {
+        if (has_reserved_tail_ || !canWrite())
+        {
+            value = NULL;
+            return false;
+        }
+
+        has_reserved_tail_ = true;
+        value = &storage_[tail_];
+        return true;
+    }
+
+    bool commitReservedTail()
+    {
+        if (!has_reserved_tail_)
+        {
+            return false;
+        }
+
+        tail_ = advance(tail_);
+        ++size_;
+        has_reserved_tail_ = false;
+        return true;
+    }
+
+    bool discardReservedTail()
+    {
+        if (!has_reserved_tail_)
+        {
+            return false;
+        }
+
+        has_reserved_tail_ = false;
+        return true;
+    }
+
 private:
+    bool canWrite() const
+    {
+        return size_ + (has_reserved_tail_ ? 1U : 0U) < Capacity;
+    }
+
     static size_t advance(size_t index)
     {
         ++index;
@@ -82,4 +128,5 @@ private:
     size_t head_;
     size_t tail_;
     size_t size_;
+    bool has_reserved_tail_;
 };

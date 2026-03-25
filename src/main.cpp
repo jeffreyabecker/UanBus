@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
 #include "PanBus.h"
+#include "PanBusDiscovery.h"
 
 #ifndef LED_BUILTIN
 #define LED_BUILTIN 2
@@ -18,6 +19,7 @@ namespace
 
   HardwareSerial BusSerial(2);
   PanBus Network(kNodeId, BusSerial, kRs485DriverEnablePin);
+  panbus_discovery::Directory<PanBus, 16> Discovery;
 }
 
 void setup()
@@ -30,6 +32,7 @@ void setup()
   delay(200);
   Serial.println("ESP32 Arduino PlatformIO project started");
   Serial.println("RS485 peer network ready");
+  Discovery.sendEnumerationRequest(Network);
 }
 
 void loop()
@@ -52,10 +55,8 @@ void loop()
 
   if (now_ms - last_announcement_ms >= kAnnouncementIntervalMs)
   {
-    static const uint8_t kAnnouncement[] = "peer-serial hello";
     last_announcement_ms = now_ms;
-    const bool sent =
-        Network.send(PanBus::BroadcastId, kAnnouncement, sizeof(kAnnouncement) - 1U);
+    const bool sent = Discovery.sendAnnouncement(Network);
     Serial.println(sent ? "RS485 broadcast sent" : "RS485 broadcast deferred");
   }
 
@@ -63,6 +64,13 @@ void loop()
   uint8_t payload[PanBus::MaxPayloadSize];
   if (Network.receive(packet, payload))
   {
+    if (Discovery.handlePacket(Network, packet, payload, static_cast<uint32_t>(now_ms)))
+    {
+      Serial.print("Discovery update from ");
+      Serial.println(packet.source);
+      return;
+    }
+
     Serial.print("RX from ");
     Serial.print(packet.source);
     Serial.print(" len=");

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "PanBusDiscovery.h"
 #include "PanBusT.h"
 
 struct PinWriteEvent {
@@ -144,8 +145,8 @@ class SimulatedBus {
   };
 
   void expireActiveTransmissions();
-  void injectToListeners(const std::vector<uint8_t>& bytes, size_t sender_index);
-  void trimActiveBytesFromListeners(const ActiveTransmission& transmission, size_t remaining_size);
+  void injectToListeners(const std::vector<uint8_t>& bytes);
+  void trimActiveBytesFromListeners(size_t remaining_size);
   static std::vector<uint8_t> buildCollisionBytes(const std::vector<uint8_t>& first,
                                                   size_t first_offset,
                                                   const std::vector<uint8_t>& second,
@@ -366,3 +367,4 @@ void run_panbus_addressing_tests();
 void run_panbus_receive_tests();
 void run_panbus_channel_tests();
 void run_panbus_format_tests();
+void run_panbus_discovery_tests();

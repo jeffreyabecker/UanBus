@@ -219,24 +219,14 @@ void SimulatedBus::expireActiveTransmissions() {
   }
 }
 
-void SimulatedBus::injectToListeners(const std::vector<uint8_t>& bytes, size_t sender_index) {
+void SimulatedBus::injectToListeners(const std::vector<uint8_t>& bytes) {
   for (size_t index = 0; index < endpoints_.size(); ++index) {
-    if (index == sender_index) {
-      continue;
-    }
-    if (TestRuntime::readPin(endpoints_[index]->driverEnablePin()) == 1) {
-      continue;
-    }
     endpoints_[index]->inject(bytes);
   }
 }
 
-void SimulatedBus::trimActiveBytesFromListeners(const ActiveTransmission& transmission,
-                                                size_t remaining_size) {
+void SimulatedBus::trimActiveBytesFromListeners(size_t remaining_size) {
   for (size_t index = 0; index < endpoints_.size(); ++index) {
-    if (index == transmission.sender_index) {
-      continue;
-    }
     endpoints_[index]->trimReceivedSuffix(remaining_size);
   }
 }
@@ -323,7 +313,7 @@ size_t SimulatedBus::transmit(size_t sender_index,
       if (visible_bytes > overlapping.bytes.size()) {
         visible_bytes = overlapping.bytes.size();
       }
-      trimActiveBytesFromListeners(overlapping, overlapping.bytes.size() - visible_bytes);
+      trimActiveBytesFromListeners(overlapping.bytes.size() - visible_bytes);
       collision_bytes = buildCollisionBytes(overlapping.bytes, visible_bytes, collision_bytes, 0U);
     }
 
@@ -332,7 +322,7 @@ size_t SimulatedBus::transmit(size_t sender_index,
     }
 
     transmissions_.push_back(BusTransmission{sender_index, now_us, collision_bytes, true});
-    injectToListeners(collision_bytes, static_cast<size_t>(-1));
+    injectToListeners(collision_bytes);
     active_transmissions_.push_back(ActiveTransmission{static_cast<size_t>(-1),
                                now_us,
                                                        now_us + transmissionDurationUs(collision_bytes.size()),
@@ -346,7 +336,7 @@ size_t SimulatedBus::transmit(size_t sender_index,
   }
 
   transmissions_.push_back(BusTransmission{sender_index, now_us, delivered_bytes, false});
-  injectToListeners(delivered_bytes, sender_index);
+  injectToListeners(delivered_bytes);
   active_transmissions_.push_back(ActiveTransmission{sender_index,
                                                      now_us,
                                                      now_us + transmissionDurationUs(delivered_bytes.size()),

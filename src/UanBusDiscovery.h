@@ -11,8 +11,7 @@ namespace uanbus_discovery
     enum MessageType : uint8_t
     {
         EnumerationRequest = 1,
-        ConnectionAnnouncement = 2,
-        EnumerationResponse = 3
+        ConnectionAnnouncement = 2
     };
 
     template <typename TBus>
@@ -22,11 +21,6 @@ namespace uanbus_discovery
         using Frame = typename TBus::Frame;
         using Identifier = typename std::remove_cv<
             typename std::remove_reference<decltype(std::declval<Frame &>().source)>::type>::type;
-
-        struct Message
-        {
-            uint8_t type;
-        };
 
         static constexpr uint8_t Signature0 = 'P';
         static constexpr uint8_t Signature1 = 'D';
@@ -45,48 +39,33 @@ namespace uanbus_discovery
 
         static bool sendEnumerationResponse(TBus &bus, Identifier destination)
         {
-            return sendMessage(bus, destination, EnumerationResponse);
+            return sendMessage(bus, destination, ConnectionAnnouncement);
         }
 
-        static bool decode(const uint8_t *payload, size_t length, Message &message)
+        static uint8_t decode(const uint8_t *payload, size_t length)
         {
             if (payload == NULL || length != PayloadSize)
             {
-                return false;
+                return 0;
             }
 
             if (payload[0] != Signature0 || payload[1] != Signature1 || payload[2] != Version)
             {
-                return false;
+                return 0;
             }
 
-            if (payload[3] < EnumerationRequest || payload[3] > EnumerationResponse)
+            if (payload[3] < EnumerationRequest || payload[3] > ConnectionAnnouncement)
             {
-                return false;
+                return 0;
             }
 
-            message.type = payload[3];
-            return true;
+            return payload[3];
         }
 
-        bool handleFrame(TBus &bus,
-                         const Frame &frame,
-                         uint32_t,
-                         bool auto_respond = true)
+        template <typename TFrame>
+        static uint8_t decode(const TFrame &frame)
         {
-            Message message;
-            if (!decode(frame.payload, frame.length, message))
-            {
-                return false;
-            }
-
-            if (auto_respond && message.type == EnumerationRequest &&
-                frame.destination == TBus::BroadcastId)
-            {
-                sendEnumerationResponse(bus, frame.source);
-            }
-
-            return true;
+            return decode(frame.payload, frame.length);
         }
 
     private:

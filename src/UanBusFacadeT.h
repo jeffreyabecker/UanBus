@@ -75,6 +75,145 @@ private:
     Engine impl_;
 };
 
+template <typename TFrame, size_t MaxEntries>
+class UanBusCallbackFilterTableT
+{
+public:
+    using Frame = TFrame;
+    using Filter = bool (*)(void *context, const Frame &frame);
+    using Callback = void (*)(void *context, const Frame &frame);
+
+    UanBusCallbackFilterTableT()
+        : size_(0)
+    {
+        clear();
+    }
+
+    bool set(Filter filter, Callback callback, void *context = NULL)
+    {
+        if (filter == NULL)
+        {
+            return false;
+        }
+
+        Entry *entry = findEntry(filter);
+        if (callback == NULL)
+        {
+            return remove(filter);
+        }
+
+        if (entry == NULL)
+        {
+            entry = firstFreeEntry();
+            if (entry == NULL)
+            {
+                return false;
+            }
+
+            entry->occupied = true;
+            ++size_;
+        }
+
+        entry->filter = filter;
+        entry->callback = callback;
+        entry->context = context;
+        return true;
+    }
+
+    bool remove(Filter filter)
+    {
+        Entry *entry = findEntry(filter);
+        if (entry == NULL)
+        {
+            return false;
+        }
+
+        entry->occupied = false;
+        entry->filter = NULL;
+        entry->callback = NULL;
+        entry->context = NULL;
+        --size_;
+        return true;
+    }
+
+    void clear()
+    {
+        for (size_t index = 0; index < MaxEntries; ++index)
+        {
+            entries_[index].occupied = false;
+            entries_[index].filter = NULL;
+            entries_[index].callback = NULL;
+            entries_[index].context = NULL;
+        }
+
+        size_ = 0;
+    }
+
+    size_t size() const { return size_; }
+
+    bool dispatch(const Frame &frame) const
+    {
+        bool dispatched = false;
+
+        for (size_t index = 0; index < MaxEntries; ++index)
+        {
+            const Entry &entry = entries_[index];
+            if (!entry.occupied || entry.callback == NULL)
+            {
+                continue;
+            }
+
+            if (!entry.filter(entry.context, frame))
+            {
+                continue;
+            }
+
+            entry.callback(entry.context, frame);
+            dispatched = true;
+        }
+
+        return dispatched;
+    }
+
+private:
+    struct Entry
+    {
+        bool occupied;
+        Filter filter;
+        Callback callback;
+        void *context;
+    };
+
+    Entry *findEntry(Filter filter)
+    {
+        for (size_t index = 0; index < MaxEntries; ++index)
+        {
+            if (entries_[index].occupied && entries_[index].filter == filter)
+            {
+                return &entries_[index];
+            }
+        }
+
+        return NULL;
+    }
+
+    Entry *firstFreeEntry()
+    {
+        for (size_t index = 0; index < MaxEntries; ++index)
+        {
+            if (!entries_[index].occupied)
+            {
+                return &entries_[index];
+            }
+        }
+
+        return NULL;
+    }
+
+    Entry entries_[MaxEntries];
+    size_t size_;
+};
+
 template <typename TEngine>
 class UanBusCallbackFacadeT : public UanBusFacadeT<TEngine>
 {

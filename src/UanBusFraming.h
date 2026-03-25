@@ -8,15 +8,6 @@
 
 namespace uanbus_detail
 {
-    struct UanBusFrameView
-    {
-        uint16_t control;
-        uint8_t source;
-        uint8_t destination;
-        size_t length;
-        const uint8_t *payload;
-    };
-
     template <size_t TPayloadCapacity>
     struct UanBusFrame
     {
@@ -46,7 +37,6 @@ namespace uanbus_detail
         static constexpr size_t MaxEncodedFrameSize = 1 + (MTU * 2U);
         static constexpr uint16_t DefaultControl = static_cast<uint16_t>(ProtocolVersion) << VersionShift;
 
-        using FrameView = UanBusFrameView;
         using Frame = UanBusFrame<MaxPayloadSize>;
 
         uint8_t node_id;
@@ -222,30 +212,6 @@ namespace uanbus_detail
         bool copyOutboundFrame(const Frame &input, Frame &frame) const
         {
             if (input.length > MaxPayloadSize)
-            {
-                return false;
-            }
-
-            frame.control = makeControl(input.control);
-            frame.source = node_id;
-            frame.destination = input.destination;
-            frame.length = input.length;
-            if (frame.length != 0)
-            {
-                memcpy(frame.payload, input.payload, frame.length);
-            }
-
-            return true;
-        }
-
-        bool copyOutboundFrame(const FrameView &input, Frame &frame) const
-        {
-            if (input.length > MaxPayloadSize)
-            {
-                return false;
-            }
-
-            if (input.length != 0 && input.payload == NULL)
             {
                 return false;
             }

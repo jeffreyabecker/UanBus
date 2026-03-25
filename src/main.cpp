@@ -27,8 +27,15 @@ namespace
 
   void handleReceivedFrame(void *, const UanBus::Frame &frame)
   {
-    if (Discovery.handleFrame(Network, frame, static_cast<uint32_t>(millis())))
+    const uint8_t message_type = uanbus_discovery::Discovery<UanBus>::decode(frame);
+    if (message_type != 0)
     {
+      if (message_type == uanbus_discovery::EnumerationRequest &&
+          frame.destination == UanBus::BroadcastId)
+      {
+        Discovery.sendEnumerationResponse(Network, frame.source);
+      }
+
       Serial.print("Discovery update from ");
       Serial.println(frame.source);
       return;

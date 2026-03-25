@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace uanbus_discovery
+namespace uan
 {
     enum MessageType : uint8_t
     {
@@ -79,4 +79,4 @@ namespace uanbus_discovery
             return bus.send(destination, payload, PayloadSize);
         }
     };
-} // namespace uanbus_discovery
+} // namespace uan

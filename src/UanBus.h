@@ -2,84 +2,89 @@
 
 #include <Arduino.h>
 
+#include "UanBusDiscovery.h"
 #include "UanBusT.h"
 #include "UanBusFacadeT.h"
 
-struct ArduinoGpio
+namespace uan
 {
-    ArduinoGpio(int receiver_enable_pin, int driver_enable_pin)
-        : receiver_enable_pin_(receiver_enable_pin),
-          driver_enable_pin_(driver_enable_pin)
+    struct ArduinoGpio
     {
-    }
-
-    void setTxState(bool enabled)
-    {
-        if (driver_enable_pin_ >= 0)
+        ArduinoGpio(int receiver_enable_pin, int driver_enable_pin)
+            : receiver_enable_pin_(receiver_enable_pin),
+              driver_enable_pin_(driver_enable_pin)
         {
-            ::digitalWrite(driver_enable_pin_, enabled ? HIGH : LOW);
         }
-    }
 
-    void setRxState(bool enabled)
-    {
-        if (receiver_enable_pin_ >= 0)
+        void setTxState(bool enabled)
         {
-            ::digitalWrite(receiver_enable_pin_, enabled ? LOW : HIGH);
+            if (driver_enable_pin_ >= 0)
+            {
+                ::digitalWrite(driver_enable_pin_, enabled ? HIGH : LOW);
+            }
         }
-    }
 
-    uint32_t micros() const { return ::micros(); }
+        void setRxState(bool enabled)
+        {
+            if (receiver_enable_pin_ >= 0)
+            {
+                ::digitalWrite(receiver_enable_pin_, enabled ? LOW : HIGH);
+            }
+        }
 
-    void delayMicroseconds(uint32_t duration_us) const { ::delayMicroseconds(duration_us); }
+        uint32_t micros() const { return ::micros(); }
 
-    void randomSeed(unsigned long seed) const { ::randomSeed(seed); }
+        void delayMicroseconds(uint32_t duration_us) const { ::delayMicroseconds(duration_us); }
 
-    long random(long upper_bound) const { return ::random(upper_bound); }
+        void randomSeed(unsigned long seed) const { ::randomSeed(seed); }
 
-private:
-    int receiver_enable_pin_;
-    int driver_enable_pin_;
-};
+        long random(long upper_bound) const { return ::random(upper_bound); }
 
-using ArduinoUanBusEngine = UanBusT<2500000, HardwareSerial, ArduinoGpio, 512>;
+    private:
+        int receiver_enable_pin_;
+        int driver_enable_pin_;
+    };
 
-class ArduinoUanBus : public UanBusCallbackFacadeT<ArduinoUanBusEngine>
-{
-public:
-    using Base = UanBusCallbackFacadeT<ArduinoUanBusEngine>;
-    using Engine = typename Base::Engine;
-    using Core = typename Base::Core;
-    using Frame = typename Base::Frame;
+    using ArduinoUanBusEngine = UanBusT<2500000, HardwareSerial, ArduinoGpio, 512>;
 
-    using Base::BaudRate;
-    using Base::BroadcastId;
-    using Base::ControlBytes;
-    using Base::ControlDataMask;
-    using Base::DefaultControl;
-    using Base::IdentifierBytes;
-    using Base::MaxPayloadSize;
-    using Base::ProtocolVersion;
-    using Base::available;
-    using Base::controlData;
-    using Base::makeControl;
-    using Base::nodeId;
-    using Base::onReceive;
-    using Base::poll;
-    using Base::protocolVersion;
-    using Base::receive;
-    using Base::send;
-    using Base::setNodeId;
-
-    ArduinoUanBus(uint8_t node_id,
-                  HardwareSerial &serial,
-                  int receiver_enable_pin,
-                  int driver_enable_pin)
-        : Base(node_id,
-               serial,
-               ArduinoGpio(receiver_enable_pin, driver_enable_pin))
+    class ArduinoUanBus : public UanBusCallbackFacadeT<ArduinoUanBusEngine>
     {
-    }
-};
+    public:
+        using Base = UanBusCallbackFacadeT<ArduinoUanBusEngine>;
+        using Engine = typename Base::Engine;
+        using Core = typename Base::Core;
+        using Frame = typename Base::Frame;
 
-using UanBus = ArduinoUanBus;
+        using Base::available;
+        using Base::BaudRate;
+        using Base::BroadcastId;
+        using Base::ControlBytes;
+        using Base::controlData;
+        using Base::ControlDataMask;
+        using Base::DefaultControl;
+        using Base::IdentifierBytes;
+        using Base::makeControl;
+        using Base::MaxPayloadSize;
+        using Base::nodeId;
+        using Base::onReceive;
+        using Base::poll;
+        using Base::ProtocolVersion;
+        using Base::protocolVersion;
+        using Base::receive;
+        using Base::send;
+        using Base::setNodeId;
+
+        ArduinoUanBus(uint8_t node_id,
+                      HardwareSerial &serial,
+                      int receiver_enable_pin,
+                      int driver_enable_pin)
+            : Base(node_id,
+                   serial,
+                   ArduinoGpio(receiver_enable_pin, driver_enable_pin))
+        {
+        }
+    };
+
+} // namespace uan
+
+using UanBus = uan::ArduinoUanBus;

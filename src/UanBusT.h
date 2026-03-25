@@ -8,6 +8,8 @@
 #include "UanBusFraming.h"
 #include "UanBusDetail.h"
 
+namespace uan
+{
 template <uint32_t SerialBaudRate,
           typename TSerial,
           typename TGPIO,
@@ -355,3 +357,4 @@ private:
     bool tx_enabled_;
     bool rx_enabled_;
 };
+} // namespace uan

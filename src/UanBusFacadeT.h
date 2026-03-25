@@ -5,6 +5,8 @@
 
 #include <utility>
 
+namespace uan
+{
 template <typename TEngine>
 class UanBusFacadeT
 {
@@ -60,16 +62,16 @@ public:
         return impl_.send(frame);
     }
 
+    Engine &engine() { return impl_; }
+
+    const Engine &engine() const { return impl_; }
+
 protected:
     template <typename... TArgs>
     explicit UanBusFacadeT(TArgs &&...args)
         : impl_(std::forward<TArgs>(args)...)
     {
     }
-
-    Engine &engine() { return impl_; }
-
-    const Engine &engine() const { return impl_; }
 
 private:
     Engine impl_;
@@ -280,3 +282,4 @@ private:
     ReceiveCallback receive_callback_;
     void *receive_context_;
 };
+} // namespace uan

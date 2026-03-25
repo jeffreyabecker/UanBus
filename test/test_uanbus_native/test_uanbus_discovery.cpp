@@ -4,7 +4,7 @@
 
 namespace {
 
-using TestDiscovery = uanbus_discovery::Discovery<TestUanBusT>;
+using TestDiscovery = uan::Discovery<TestUanBusT>;
 
 void test_send_announcement_uses_discovery_payload(void) {
   TwoNodeFixture fixture;
@@ -15,7 +15,7 @@ void test_send_announcement_uses_discovery_payload(void) {
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
   TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
   const uint8_t message_type = TestDiscovery::decode(frame);
-  TEST_ASSERT_EQUAL_UINT8(uanbus_discovery::ConnectionAnnouncement, message_type);
+  TEST_ASSERT_EQUAL_UINT8(uan::ConnectionAnnouncement, message_type);
   TEST_ASSERT_EQUAL_UINT8(TestUanBusT::BroadcastId, frame.destination);
 }
 
@@ -28,7 +28,7 @@ void test_enumeration_response_uses_announcement_payload_with_unicast_destinatio
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
   TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
   const uint8_t message_type = TestDiscovery::decode(frame);
-  TEST_ASSERT_EQUAL_UINT8(uanbus_discovery::ConnectionAnnouncement, message_type);
+  TEST_ASSERT_EQUAL_UINT8(uan::ConnectionAnnouncement, message_type);
   TEST_ASSERT_EQUAL_UINT8(2, frame.destination);
 }
 
@@ -40,7 +40,7 @@ void test_enumeration_request_does_not_auto_respond(void) {
 
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
   TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
-  TEST_ASSERT_EQUAL_UINT8(uanbus_discovery::EnumerationRequest,
+  TEST_ASSERT_EQUAL_UINT8(uan::EnumerationRequest,
                           TestDiscovery::decode(frame));
   TEST_ASSERT_FALSE(fixture.first.bus.receive(frame));
 }
@@ -52,7 +52,7 @@ void test_decode_accepts_announcement_without_response(void) {
   TEST_ASSERT_TRUE(TestDiscovery::sendAnnouncement(fixture.first.bus));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
   TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
-  TEST_ASSERT_EQUAL_UINT8(uanbus_discovery::ConnectionAnnouncement,
+  TEST_ASSERT_EQUAL_UINT8(uan::ConnectionAnnouncement,
                           TestDiscovery::decode(frame));
   TEST_ASSERT_FALSE(fixture.first.bus.receive(frame));
 }
@@ -66,12 +66,12 @@ void test_consumer_can_explicitly_respond_to_enumeration_request(void) {
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
   TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
   const uint8_t message_type = TestDiscovery::decode(frame);
-  TEST_ASSERT_EQUAL_UINT8(uanbus_discovery::EnumerationRequest, message_type);
+  TEST_ASSERT_EQUAL_UINT8(uan::EnumerationRequest, message_type);
   TEST_ASSERT_TRUE(TestDiscovery::sendEnumerationResponse(fixture.second.bus, frame.source));
 
   TEST_ASSERT_TRUE(fixture.first.bus.receive(frame));
   TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
-  TEST_ASSERT_EQUAL_UINT8(uanbus_discovery::ConnectionAnnouncement,
+  TEST_ASSERT_EQUAL_UINT8(uan::ConnectionAnnouncement,
                           TestDiscovery::decode(frame));
 }
 

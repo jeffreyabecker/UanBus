@@ -191,12 +191,12 @@ class SimulatedBusSerial {
   std::deque<uint8_t> received_;
 };
 
-using TestUanBusT = UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
-using UanBusTestType = UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
+using TestUanBusT = uan::UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
+using UanBusTestType = uan::UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
 
-class TestUanBusCallbackFacade : public UanBusCallbackFacadeT<TestUanBusT> {
+class TestUanBusCallbackFacade : public uan::UanBusCallbackFacadeT<TestUanBusT> {
  public:
-  using Base = UanBusCallbackFacadeT<TestUanBusT>;
+  using Base = uan::UanBusCallbackFacadeT<TestUanBusT>;
   using Frame = typename Base::Frame;
   using ReceiveCallback = typename Base::ReceiveCallback;
 

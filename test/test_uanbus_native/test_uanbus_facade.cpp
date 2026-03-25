@@ -14,7 +14,7 @@ struct CallbackCapture {
   uint8_t payload[TestUanBusT::MaxPayloadSize];
 };
 
-using TestFilterTable = UanBusCallbackFilterTableT<TestUanBusCallbackFacade::Frame, 2>;
+using TestFilterTable = uan::UanBusCallbackFilterTableT<TestUanBusCallbackFacade::Frame, 2>;
 
 struct FilterCapture {
   uint8_t expected_source;

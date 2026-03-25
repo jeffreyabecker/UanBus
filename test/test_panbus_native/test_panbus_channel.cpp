@@ -9,6 +9,56 @@ namespace {
 typedef TwoNodeFixtureT<uint8_t, uint16_t, panbus_detail::DropOldestTxQueueFullPolicy>
   DropOldestQueueFixture;
 
+struct CountingLockGuard {
+  CountingLockGuard() { ++construction_count_; }
+  ~CountingLockGuard() { ++destruction_count_; }
+
+  bool acquired() const { return true; }
+
+  CountingLockGuard(const CountingLockGuard&) = delete;
+  CountingLockGuard& operator=(const CountingLockGuard&) = delete;
+  CountingLockGuard(CountingLockGuard&&) {}
+  CountingLockGuard& operator=(CountingLockGuard&&) = delete;
+
+  static void reset() {
+    construction_count_ = 0;
+    destruction_count_ = 0;
+  }
+
+  static size_t constructionCount() { return construction_count_; }
+  static size_t destructionCount() { return destruction_count_; }
+
+  static size_t construction_count_;
+  static size_t destruction_count_;
+};
+
+size_t CountingLockGuard::construction_count_ = 0;
+size_t CountingLockGuard::destruction_count_ = 0;
+
+struct CountingLock {
+  CountingLockGuard lock() { return CountingLockGuard(); }
+};
+
+struct RejectingLockGuard {
+  bool acquired() const { return false; }
+};
+
+struct RejectingLock {
+  RejectingLockGuard lock() { return RejectingLockGuard(); }
+};
+
+typedef TwoNodeFixtureT<uint8_t,
+                        uint16_t,
+                        panbus_detail::FailTxQueueFullPolicy,
+                        CountingLock>
+    GuardedChannelFixture;
+
+typedef TwoNodeFixtureT<uint8_t,
+                        uint16_t,
+                        panbus_detail::FailTxQueueFullPolicy,
+                        RejectingLock>
+    RejectedChannelFixture;
+
 bool bytesEqual(const uint8_t* left, const uint8_t* right, size_t size) {
   for (size_t index = 0; index < size; ++index) {
     if (left[index] != right[index]) {
@@ -187,6 +237,45 @@ void test_queue_send_can_use_drop_oldest_full_policy(void) {
   TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
   TEST_ASSERT_EQUAL_UINT8_ARRAY(third_payload, output, sizeof(third_payload));
+}
+
+void test_custom_lock_provider_acquires_guard_for_transmit_paths(void) {
+  GuardedChannelFixture fixture(1, 2);
+  static const uint8_t queued_payload[] = {'q', 'u', 'e'};
+  static const uint8_t direct_payload[] = {'t', 'x'};
+  PanBusTestType<uint8_t,
+                 uint16_t,
+                 panbus_detail::FailTxQueueFullPolicy,
+                 CountingLock>::ReadResult result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+
+  CountingLockGuard::reset();
+
+  TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, queued_payload, sizeof(queued_payload)));
+  TEST_ASSERT_EQUAL_UINT(1, fixture.first.bus.queuedSendCount());
+  TEST_ASSERT_TRUE(fixture.first.bus.flushQueuedSend());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(queued_payload, output, sizeof(queued_payload));
+
+  memset(output, 0, sizeof(output));
+  TEST_ASSERT_TRUE(fixture.first.bus.send(2, direct_payload, sizeof(direct_payload)));
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(direct_payload, output, sizeof(direct_payload));
+
+  TEST_ASSERT_TRUE(CountingLockGuard::constructionCount() > 0);
+  TEST_ASSERT_EQUAL_UINT(CountingLockGuard::constructionCount(),
+                         CountingLockGuard::destructionCount());
+}
+
+void test_transmit_paths_do_not_progress_when_lock_is_not_acquired(void) {
+  RejectedChannelFixture fixture(1, 2);
+  static const uint8_t payload[] = {'n', 'o'};
+
+  TEST_ASSERT_FALSE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
+  TEST_ASSERT_EQUAL_UINT(0, fixture.first.bus.queuedSendCount());
+  TEST_ASSERT_FALSE(fixture.first.bus.flushQueuedSend());
+  TEST_ASSERT_FALSE(fixture.first.bus.send(2, payload, sizeof(payload)));
+  TEST_ASSERT_EQUAL_UINT(0, fixture.bus.transmissions().size());
 }
 
 void test_sender_serial_receives_its_own_wire_bytes(void) {
@@ -464,6 +553,8 @@ void run_panbus_channel_tests() {
   RUN_TEST(test_queue_send_flushes_one_encoded_frame);
   RUN_TEST(test_queue_send_fails_when_frame_queue_is_full);
   RUN_TEST(test_queue_send_can_use_drop_oldest_full_policy);
+  RUN_TEST(test_custom_lock_provider_acquires_guard_for_transmit_paths);
+  RUN_TEST(test_transmit_paths_do_not_progress_when_lock_is_not_acquired);
   RUN_TEST(test_sender_serial_receives_its_own_wire_bytes);
   RUN_TEST(test_simultaneous_writes_corrupt_shared_bus_bytes);
   RUN_TEST(test_staggered_writes_preserve_clean_prefix_and_tail_around_overlap);

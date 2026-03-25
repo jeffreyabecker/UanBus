@@ -59,14 +59,13 @@ public:
                     tx_frame_queue_(),
           receiving_(false),
           escaping_(false),
-                    rx_queue_start_size_(0),
           raw_length_(0),
           expected_length_(0),
-          last_rx_byte_us_(0),
-          last_bus_activity_us_(gpio_.micros())
+                    last_rx_byte_us_(0)
     {
+                const uint32_t seed_time_us = gpio_.micros();
         setDriverEnabled(false);
-        gpio_.randomSeed(static_cast<unsigned long>(last_bus_activity_us_) ^
+                gpio_.randomSeed(static_cast<unsigned long>(seed_time_us) ^
                          static_cast<unsigned long>(node_id_));
     }
 
@@ -96,7 +95,6 @@ public:
         {
             return false;
         }
-        last_bus_activity_us_ = timestamp_us;
         return handleReceivedByteLocked(byte, timestamp_us);
     }
 
@@ -164,6 +162,62 @@ public:
                    size_t payload_length,
                    uint8_t flags = DefaultFlags)
     {
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return false;
+        }
+
+        return queueSendLocked(destination, payload, payload_length, flags);
+    }
+
+    bool flushQueuedSend()
+    {
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return false;
+        }
+
+        return flushQueuedSendLocked();
+    }
+
+    size_t queuedSendCount() const
+    {
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return 0;
+        }
+
+        return tx_frame_queue_.size();
+    }
+
+    bool send(TIdentifier destination,
+              const uint8_t *payload,
+              size_t payload_length,
+              uint8_t flags = DefaultFlags)
+    {
+        if (payload == NULL || payload_length > MaxPayloadSize)
+        {
+            return false;
+        }
+
+        LockGuard lock = lock_.lock();
+        if (!lock.acquired())
+        {
+            return false;
+        }
+
+        return sendLocked(destination, payload, payload_length, flags);
+    }
+
+private:
+    bool queueSendLocked(TIdentifier destination,
+                         const uint8_t *payload,
+                         size_t payload_length,
+                         uint8_t flags)
+    {
         QueuedFrame frame;
         if (!buildQueuedFrame(destination, payload, payload_length, flags, frame))
         {
@@ -178,7 +232,7 @@ public:
         return handleFullTransmitQueue(frame);
     }
 
-    bool flushQueuedSend()
+    bool flushQueuedSendLocked()
     {
         QueuedFrame frame;
         if (!tx_frame_queue_.peek(frame))
@@ -188,13 +242,13 @@ public:
 
         for (uint8_t attempt = 0; attempt <= MaxRetries; ++attempt)
         {
-            if (!waitForIdleWindow(ChannelAccessTimeoutUs))
+            if (!waitForIdleWindowLocked(ChannelAccessTimeoutUs))
             {
                 return false;
             }
 
             const uint16_t backoff_slots = randomBackoffSlots(attempt);
-            if (!waitBackoff(backoff_slots))
+            if (!waitBackoffLocked(backoff_slots))
             {
                 continue;
             }
@@ -205,7 +259,7 @@ public:
                 return false;
             }
 
-            if (!writeQueuedFrame(queued_frame))
+            if (!writeQueuedFrameLocked(queued_frame))
             {
                 tx_frame_queue_.pop(queued_frame);
                 return false;
@@ -218,39 +272,29 @@ public:
         return false;
     }
 
-    size_t queuedSendCount() const { return tx_frame_queue_.size(); }
-
-    bool send(TIdentifier destination,
-              const uint8_t *payload,
-              size_t payload_length,
-              uint8_t flags = DefaultFlags)
+    bool sendLocked(TIdentifier destination,
+                    const uint8_t *payload,
+                    size_t payload_length,
+                    uint8_t flags)
     {
-        if (payload == NULL || payload_length > MaxPayloadSize)
-        {
-            return false;
-        }
-
         for (uint8_t attempt = 0; attempt <= MaxRetries; ++attempt)
         {
-            if (!waitForIdleWindow(ChannelAccessTimeoutUs))
+            if (!waitForIdleWindowLocked(ChannelAccessTimeoutUs))
             {
                 return false;
             }
 
             const uint16_t backoff_slots = randomBackoffSlots(attempt);
-            if (!waitBackoff(backoff_slots))
+            if (!waitBackoffLocked(backoff_slots))
             {
                 continue;
             }
 
-            return writeFrame(destination, payload, payload_length, flags);
+            return writeFrameLocked(destination, payload, payload_length, flags);
         }
 
         return false;
     }
-
-private:
-    bool isDriverEnabled() { return readPin(driver_enable_pin_) == gpio_.high(); }
 
     void pollLocked()
     {
@@ -315,16 +359,6 @@ private:
         return (numerator + denominator - 1U) / denominator;
     }
 
-    size_t pumpReceive()
-    {
-        LockGuard lock = lock_.lock();
-        if (!lock.acquired())
-        {
-            return 0;
-        }
-        return pumpReceiveLocked();
-    }
-
     size_t pumpReceiveLocked()
     {
         size_t bytes_read = 0;
@@ -347,7 +381,6 @@ private:
             }
 
             ++bytes_read;
-            last_bus_activity_us_ = gpio_.micros();
             if (!queueReceivedByteLocked(byte))
             {
                 break;
@@ -456,15 +489,17 @@ private:
     void processCompletedReceiveFramesLocked()
     {
         CompletedFrame frame;
-        rx_queue_start_size_ = rx_packet_queue_.size();
+        size_t available_packet_slots =
+            rx_packet_queue_.empty() ? MaxReceiveQueueDepth : 0U;
 
         while (rx_completed_frame_queue_.pop(frame))
         {
-            commitReceivedFrameLocked(frame);
+            tryCommitReceivedFrameLocked(frame, available_packet_slots);
         }
     }
 
-    void commitReceivedFrameLocked(const CompletedFrame &frame)
+    void tryCommitReceivedFrameLocked(const CompletedFrame &frame,
+                                      size_t &available_packet_slots)
     {
         if (frame.length < FrameOverhead)
         {
@@ -505,7 +540,7 @@ private:
             return;
         }
 
-        if (!canQueueReceivedPacketLocked())
+        if (available_packet_slots == 0)
         {
             return;
         }
@@ -521,26 +556,17 @@ private:
         }
 
         rx_packet_queue_.push(packet);
+        --available_packet_slots;
     }
 
-    bool canQueueReceivedPacketLocked() const
-    {
-        if (rx_queue_start_size_ != 0)
-        {
-            return false;
-        }
-
-        return rx_packet_queue_.size() < MaxReceiveQueueDepth;
-    }
-
-    bool waitForIdleWindow(uint32_t timeout_us)
+    bool waitForIdleWindowLocked(uint32_t timeout_us)
     {
         const uint32_t start_us = gpio_.micros();
         uint32_t idle_since_us = gpio_.micros();
 
         while (elapsedMicros(start_us) < timeout_us)
         {
-            const size_t bytes_seen = pumpReceive();
+            const size_t bytes_seen = pumpReceiveLocked();
             if (bytes_seen != 0 || serial_.available() > 0)
             {
                 idle_since_us = gpio_.micros();
@@ -556,7 +582,7 @@ private:
         return false;
     }
 
-    bool waitBackoff(uint16_t backoff_slots)
+    bool waitBackoffLocked(uint16_t backoff_slots)
     {
         const uint32_t backoff_start_us = gpio_.micros();
         const uint32_t total_backoff_us =
@@ -564,11 +590,6 @@ private:
 
         while (elapsedMicros(backoff_start_us) < total_backoff_us)
         {
-            LockGuard lock = lock_.lock();
-            if (!lock.acquired())
-            {
-                return false;
-            }
             if (pumpReceiveLocked() != 0 || serial_.available() > 0)
             {
                 return false;
@@ -595,7 +616,7 @@ private:
         return true;
     }
 
-    bool writeQueuedFrame(const QueuedFrame &frame)
+    bool writeQueuedFrameLocked(const QueuedFrame &frame)
     {
         setDriverEnabled(true);
         gpio_.delayMicroseconds(TurnaroundTimeUs);
@@ -622,10 +643,10 @@ private:
                                                   QueuedFrame>(tx_frame_queue_, frame);
     }
 
-    bool writeFrame(TIdentifier destination,
-                    const uint8_t *payload,
-                    size_t payload_length,
-                    uint8_t flags)
+    bool writeFrameLocked(TIdentifier destination,
+                          const uint8_t *payload,
+                          size_t payload_length,
+                          uint8_t flags)
     {
         QueuedFrame frame;
         if (!buildQueuedFrame(destination, payload, payload_length, flags, frame))
@@ -633,7 +654,7 @@ private:
             return false;
         }
 
-        return writeQueuedFrame(frame);
+        return writeQueuedFrameLocked(frame);
     }
 
     size_t buildRawFrame(TIdentifier destination,
@@ -837,7 +858,7 @@ private:
 
     TSerial &serial_;
     TGPIO gpio_;
-    Lock lock_;
+    mutable Lock lock_;
     int driver_enable_pin_;
     TIdentifier node_id_;
     PanBusRingBuffer<uint8_t, MaxReceiveByteQueueDepth> rx_byte_queue_;
@@ -846,11 +867,9 @@ private:
     PanBusRingBuffer<QueuedFrame, MaxTransmitQueueDepth> tx_frame_queue_;
     bool receiving_;
     bool escaping_;
-    size_t rx_queue_start_size_;
     size_t raw_length_;
     size_t expected_length_;
     uint32_t last_rx_byte_us_;
-    uint32_t last_bus_activity_us_;
     uint8_t rx_raw_buffer_[MTU];
     uint8_t tx_raw_buffer_[MTU];
 };

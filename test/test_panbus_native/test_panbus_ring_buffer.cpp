@@ -96,6 +96,50 @@ void test_ring_buffer_clear_resets_state(void) {
   TEST_ASSERT_EQUAL_HEX8(0xCCU, value);
 }
 
+void test_ring_buffer_underflow_preserves_empty_state(void) {
+  PanBusRingBuffer<uint8_t, 2> buffer;
+  uint8_t value = 0x5AU;
+
+  TEST_ASSERT_FALSE(buffer.pop(value));
+  TEST_ASSERT_EQUAL_HEX8(0x5AU, value);
+  TEST_ASSERT_FALSE(buffer.peek(value));
+  TEST_ASSERT_TRUE(buffer.empty());
+  TEST_ASSERT_EQUAL_UINT(0, buffer.size());
+
+  TEST_ASSERT_TRUE(buffer.push(0x10U));
+  TEST_ASSERT_TRUE(buffer.pop(value));
+  TEST_ASSERT_EQUAL_HEX8(0x10U, value);
+  TEST_ASSERT_FALSE(buffer.pop(value));
+  TEST_ASSERT_TRUE(buffer.empty());
+  TEST_ASSERT_FALSE(buffer.full());
+}
+
+void test_ring_buffer_interleaved_push_pop_cycles_preserve_size_and_order(void) {
+  PanBusRingBuffer<uint8_t, 4> buffer;
+  uint8_t value = 0;
+
+  TEST_ASSERT_TRUE(buffer.push(1U));
+  TEST_ASSERT_TRUE(buffer.push(2U));
+  TEST_ASSERT_TRUE(buffer.pop(value));
+  TEST_ASSERT_EQUAL_UINT8(1U, value);
+  TEST_ASSERT_EQUAL_UINT(1, buffer.size());
+
+  TEST_ASSERT_TRUE(buffer.push(3U));
+  TEST_ASSERT_TRUE(buffer.push(4U));
+  TEST_ASSERT_TRUE(buffer.pop(value));
+  TEST_ASSERT_EQUAL_UINT8(2U, value);
+  TEST_ASSERT_EQUAL_UINT(2, buffer.size());
+
+  TEST_ASSERT_TRUE(buffer.push(5U));
+  TEST_ASSERT_TRUE(buffer.pop(value));
+  TEST_ASSERT_EQUAL_UINT8(3U, value);
+  TEST_ASSERT_TRUE(buffer.pop(value));
+  TEST_ASSERT_EQUAL_UINT8(4U, value);
+  TEST_ASSERT_TRUE(buffer.pop(value));
+  TEST_ASSERT_EQUAL_UINT8(5U, value);
+  TEST_ASSERT_TRUE(buffer.empty());
+}
+
 }  // namespace
 
 void run_panbus_ring_buffer_tests() {
@@ -104,4 +148,6 @@ void run_panbus_ring_buffer_tests() {
   RUN_TEST(test_ring_buffer_wraparound_reuses_storage_without_reordering);
   RUN_TEST(test_ring_buffer_full_condition_rejects_new_pushes);
   RUN_TEST(test_ring_buffer_clear_resets_state);
+  RUN_TEST(test_ring_buffer_underflow_preserves_empty_state);
+  RUN_TEST(test_ring_buffer_interleaved_push_pop_cycles_preserve_size_and_order);
 }

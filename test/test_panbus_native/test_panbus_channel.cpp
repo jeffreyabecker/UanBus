@@ -214,7 +214,7 @@ void test_queue_send_accepts_public_packet_type(void) {
 
   packet.source = 99;
   packet.destination = 2;
-  packet.flags = 0x34U;
+  packet.sequence = 0x34U;
   packet.length = sizeof(payload);
   packet.payload = payload;
 
@@ -224,7 +224,7 @@ void test_queue_send_accepts_public_packet_type(void) {
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
   TEST_ASSERT_EQUAL_UINT(1, result.source);
   TEST_ASSERT_EQUAL_UINT(2, result.destination);
-  TEST_ASSERT_EQUAL_UINT8(0x34U, result.flags);
+  TEST_ASSERT_EQUAL_UINT8(0x34U, result.sequence);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }

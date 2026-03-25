@@ -114,13 +114,13 @@ struct TestFrameSpec {
   TestFrameSpec()
       : source(0),
         destination(0),
-        flags(0),
+        sequence(0),
         version(1),
         declared_length(0) {}
 
   uint8_t source;
   uint8_t destination;
-  uint8_t flags;
+  uint8_t sequence;
   uint8_t version;
   uint16_t declared_length;
   std::vector<uint8_t> payload;

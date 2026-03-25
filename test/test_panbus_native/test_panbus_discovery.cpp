@@ -16,6 +16,7 @@ void test_send_announcement_uses_discovery_payload(void) {
 
   TEST_ASSERT_TRUE(discovery.sendAnnouncement(fixture.first.bus));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(packet, payload));
+  TEST_ASSERT_EQUAL_UINT8(TestPanBusT::NoSequence, packet.sequence);
   TEST_ASSERT_TRUE(TestDiscoveryDirectory::decode(packet.payload, packet.length, message));
   TEST_ASSERT_EQUAL_UINT8(panbus_discovery::ConnectionAnnouncement, message.type);
 }
@@ -66,12 +67,14 @@ void test_peripheral_discovery_auto_responds_without_tracking_devices(void) {
   TEST_ASSERT_TRUE(controller_discovery.sendEnumerationRequest(fixture.first.bus));
 
   TEST_ASSERT_TRUE(fixture.second.bus.receive(packet, payload));
+  TEST_ASSERT_EQUAL_UINT8(TestPanBusT::NoSequence, packet.sequence);
   TEST_ASSERT_TRUE(peripheral_discovery.handlePacket(fixture.second.bus, packet, 10U));
   TEST_ASSERT_EQUAL_UINT(0, peripheral_discovery.size());
   TEST_ASSERT_NULL(peripheral_discovery.find(1));
   TEST_ASSERT_NULL(peripheral_discovery.entry(0));
 
   TEST_ASSERT_TRUE(fixture.first.bus.receive(packet, payload));
+  TEST_ASSERT_EQUAL_UINT8(TestPanBusT::NoSequence, packet.sequence);
   TEST_ASSERT_TRUE(controller_discovery.handlePacket(fixture.first.bus, packet, 20U, false));
   TEST_ASSERT_EQUAL_UINT(1, controller_discovery.size());
   TEST_ASSERT_NOT_NULL(controller_discovery.find(2));

@@ -26,7 +26,7 @@ This backlog is focused on fully vetting `PanBusT`, with extra attention on coll
 ## Corruption And Malformed Frames
 
 - [x] CRC corruption: a single flipped bit in payload is rejected
-- [x] Header corruption: a flipped bit in source, destination, flags, or length is rejected by CRC
+- [x] Header corruption: a flipped bit in source, destination, sequence, or length is rejected by CRC
 - [x] Protocol version mismatch: frame is discarded
 - [x] Escaped delimiter corruption: corrupted escape sequence does not produce a delivered packet
 - [x] Truncated frame: receiver timeout drops an incomplete frame without surfacing a packet

@@ -35,6 +35,7 @@ public:
         MTU - (1 + 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t) + sizeof(TCrc));
     static constexpr TIdentifier BroadcastId =
         std::numeric_limits<TIdentifier>::max();
+    static constexpr uint8_t NoSequence = 0;
     using TxQueueFullPolicy = TTxQueueFullPolicy;
     using Lock = TLock;
     using LockGuard = typename panbus_detail::LockResultType<Lock>::type;
@@ -43,7 +44,7 @@ public:
     {
         TIdentifier source;
         TIdentifier destination;
-        uint8_t flags;
+        uint8_t sequence;
         size_t length;
         const uint8_t *payload;
     };
@@ -54,7 +55,7 @@ public:
 
         TIdentifier source;
         TIdentifier destination;
-        uint8_t flags;
+        uint8_t sequence;
         size_t length;
         uint8_t payload[MaxPayloadSize];
     };
@@ -156,7 +157,7 @@ public:
 
         packet.source = packet_data.source;
         packet.destination = packet_data.destination;
-        packet.flags = packet_data.flags;
+        packet.sequence = packet_data.sequence;
         packet.length = packet_data.length;
         packet.payload = payload_buffer;
 
@@ -179,7 +180,7 @@ public:
     bool queueSend(TIdentifier destination,
                    const uint8_t *payload,
                    size_t payload_length,
-                   uint8_t flags = DefaultFlags)
+                   uint8_t sequence = DefaultSequence)
     {
         LockGuard lock = lock_.lock();
         if (!lock.acquired())
@@ -187,7 +188,7 @@ public:
             return false;
         }
 
-        return queueSendLocked(destination, payload, payload_length, flags);
+        return queueSendLocked(destination, payload, payload_length, sequence);
     }
 
     bool queueSend(const Packet &packet)
@@ -237,7 +238,7 @@ public:
     bool send(TIdentifier destination,
               const uint8_t *payload,
               size_t payload_length,
-              uint8_t flags = DefaultFlags)
+              uint8_t sequence = DefaultSequence)
     {
         if (payload == NULL || payload_length > MaxPayloadSize)
         {
@@ -250,7 +251,7 @@ public:
             return false;
         }
 
-        return sendLocked(destination, payload, payload_length, flags);
+        return sendLocked(destination, payload, payload_length, sequence);
     }
 
     bool send(const PacketView &packet)
@@ -268,10 +269,10 @@ private:
     bool queueSendLocked(TIdentifier destination,
                          const uint8_t *payload,
                          size_t payload_length,
-                         uint8_t flags)
+                         uint8_t sequence)
     {
         Packet packet;
-        if (!buildTransmitPacket(destination, payload, payload_length, flags, packet))
+        if (!buildTransmitPacket(destination, payload, payload_length, sequence, packet))
         {
             return false;
         }
@@ -338,10 +339,10 @@ private:
     bool sendLocked(TIdentifier destination,
                     const uint8_t *payload,
                     size_t payload_length,
-                    uint8_t flags)
+                    uint8_t sequence)
     {
         Packet packet;
-        if (!buildTransmitPacket(destination, payload, payload_length, flags, packet))
+        if (!buildTransmitPacket(destination, payload, payload_length, sequence, packet))
         {
             return false;
         }
@@ -408,7 +409,7 @@ private:
     static constexpr uint8_t EscapeByte = 0x7D;
     static constexpr uint8_t EscapeXor = 0x20;
     static constexpr uint8_t ProtocolVersion = 1;
-    static constexpr uint8_t DefaultFlags = 0;
+    static constexpr uint8_t DefaultSequence = NoSequence;
     static constexpr uint32_t CharacterTimeUs =
         (10000000UL + BaudRate - 1U) / BaudRate;
     static constexpr uint32_t TurnaroundTimeUs = CharacterTimeUs;
@@ -650,7 +651,7 @@ private:
 
         packet.source = source;
         packet.destination = destination;
-        packet.flags = raw_frame[1];
+        packet.sequence = raw_frame[1];
         packet.length = payload_length;
         if (payload_length != 0)
         {
@@ -703,7 +704,7 @@ private:
     bool buildTransmitPacket(TIdentifier destination,
                              const uint8_t *payload,
                              size_t payload_length,
-                             uint8_t flags,
+                             uint8_t sequence,
                              Packet &packet) const
     {
         if (payload == NULL || payload_length > MaxPayloadSize)
@@ -713,7 +714,7 @@ private:
 
         packet.source = node_id_;
         packet.destination = destination;
-        packet.flags = flags;
+        packet.sequence = sequence;
         packet.length = payload_length;
         if (payload_length != 0)
         {
@@ -732,7 +733,7 @@ private:
 
         packet.source = node_id_;
         packet.destination = input.destination;
-        packet.flags = input.flags;
+        packet.sequence = input.sequence;
         packet.length = input.length;
         if (packet.length != 0)
         {
@@ -756,7 +757,7 @@ private:
 
         packet.source = node_id_;
         packet.destination = input.destination;
-        packet.flags = input.flags;
+        packet.sequence = input.sequence;
         packet.length = input.length;
         if (packet.length != 0)
         {
@@ -783,7 +784,7 @@ private:
 
         uint64_t crc = initialCrcValue();
         if (!appendEncodedCrcByte(wire_frame, encoded_length, crc, ProtocolVersion) ||
-            !appendEncodedCrcByte(wire_frame, encoded_length, crc, packet.flags) ||
+            !appendEncodedCrcByte(wire_frame, encoded_length, crc, packet.sequence) ||
             !appendEncodedLittleEndianValue(wire_frame, encoded_length, crc, packet.source) ||
             !appendEncodedLittleEndianValue(wire_frame, encoded_length, crc, packet.destination) ||
             !appendEncodedLittleEndianValue(wire_frame, encoded_length, crc, static_cast<uint16_t>(packet.length)))

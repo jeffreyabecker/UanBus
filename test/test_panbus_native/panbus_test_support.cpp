@@ -432,7 +432,7 @@ std::vector<uint8_t> buildEncodedFrame(const TestFrameSpec& spec) {
   std::vector<uint8_t> raw(raw_size);
   size_t offset = 0;
   raw[offset++] = spec.version;
-  raw[offset++] = spec.flags;
+  raw[offset++] = spec.sequence;
   raw[offset++] = spec.source;
   raw[offset++] = spec.destination;
   writeLittleEndian<uint16_t>(&raw[offset], spec.declared_length);

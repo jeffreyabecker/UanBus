@@ -44,10 +44,10 @@ private:
 
 using ArduinoUanBusEngine = UanBusT<2500000, HardwareSerial, ArduinoGpio, 512>;
 
-class ArduinoUanBus : public UanBusFacadeT<ArduinoUanBusEngine>
+class ArduinoUanBus : public UanBusCallbackFacadeT<ArduinoUanBusEngine>
 {
 public:
-    using Base = UanBusFacadeT<ArduinoUanBusEngine>;
+    using Base = UanBusCallbackFacadeT<ArduinoUanBusEngine>;
     using Engine = typename Base::Engine;
     using Core = typename Base::Core;
     using Frame = typename Base::Frame;
@@ -64,6 +64,7 @@ public:
     using Base::controlData;
     using Base::makeControl;
     using Base::nodeId;
+    using Base::onReceive;
     using Base::poll;
     using Base::protocolVersion;
     using Base::receive;

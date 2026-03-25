@@ -74,3 +74,70 @@ protected:
 private:
     Engine impl_;
 };
+
+template <typename TEngine>
+class UanBusCallbackFacadeT : public UanBusFacadeT<TEngine>
+{
+public:
+    using Base = UanBusFacadeT<TEngine>;
+    using Engine = typename Base::Engine;
+    using Core = typename Base::Core;
+    using Frame = typename Base::Frame;
+    using ReceiveCallback = void (*)(void *context, const Frame &frame);
+
+    using Base::BaudRate;
+    using Base::BroadcastId;
+    using Base::ControlBytes;
+    using Base::ControlDataMask;
+    using Base::DefaultControl;
+    using Base::IdentifierBytes;
+    using Base::MaxPayloadSize;
+    using Base::ProtocolVersion;
+    using Base::available;
+    using Base::controlData;
+    using Base::makeControl;
+    using Base::nodeId;
+    using Base::protocolVersion;
+    using Base::receive;
+    using Base::send;
+    using Base::setNodeId;
+
+    void onReceive(ReceiveCallback callback, void *context = NULL)
+    {
+        receive_callback_ = callback;
+        receive_context_ = context;
+    }
+
+    void poll()
+    {
+        Base::poll();
+        dispatchReceivedFrames();
+    }
+
+protected:
+    template <typename... TArgs>
+    explicit UanBusCallbackFacadeT(TArgs &&...args)
+        : Base(std::forward<TArgs>(args)...),
+          receive_callback_(NULL),
+          receive_context_(NULL)
+    {
+    }
+
+private:
+    void dispatchReceivedFrames()
+    {
+        if (receive_callback_ == NULL)
+        {
+            return;
+        }
+
+        Frame frame = {};
+        while (Base::receive(frame))
+        {
+            receive_callback_(receive_context_, frame);
+        }
+    }
+
+    ReceiveCallback receive_callback_;
+    void *receive_context_;
+};

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "UanBusDiscovery.h"
+#include "UanBusFacadeT.h"
 #include "UanBusT.h"
 
 struct PinWriteEvent {
@@ -193,6 +194,18 @@ class SimulatedBusSerial {
 using TestUanBusT = UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
 using UanBusTestType = UanBusT<115200, SimulatedBusSerial, TestGpio, 128>;
 
+class TestUanBusCallbackFacade : public UanBusCallbackFacadeT<TestUanBusT> {
+ public:
+  using Base = UanBusCallbackFacadeT<TestUanBusT>;
+  using Frame = typename Base::Frame;
+  using ReceiveCallback = typename Base::ReceiveCallback;
+
+  TestUanBusCallbackFacade(uint8_t node_id,
+           SimulatedBusSerial& serial,
+           const TestGpio& gpio)
+  : Base(node_id, serial, gpio) {}
+};
+
 struct TestNode {
   SimulatedBusSerial serial;
   TestUanBusT bus;
@@ -330,4 +343,5 @@ void run_uanbus_addressing_tests();
 void run_uanbus_receive_tests();
 void run_uanbus_channel_tests();
 void run_uanbus_format_tests();
+void run_uanbus_facade_tests();
 void run_uanbus_discovery_tests();

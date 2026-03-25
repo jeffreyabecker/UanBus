@@ -4,11 +4,11 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 
 ## Ring Buffer Foundation
 
-- [ ] Define the internal queue boundary: byte queue vs packet queue for RX, and frame queue vs payload queue for TX
-- [ ] Add a fixed-capacity internal ring buffer with explicit overflow behavior and no dynamic allocation
-- [ ] Define full, empty, push, pop, wraparound, and reset semantics for the ring buffer API
-- [ ] Decide which ring-buffer state must be atomic or guarded when shared across ISR and foreground code
-- [ ] Add focused unit tests for ring-buffer wraparound, overflow, underflow, and concurrent ownership assumptions
+- [x] Define the internal queue boundary: packet queue for RX and frame queue for TX
+- [x] Add a fixed-capacity internal ring buffer with explicit overflow behavior and no dynamic allocation
+- [x] Define full, empty, push, pop, wraparound, and reset semantics for the ring buffer API
+- [x] Decide which ring-buffer state must be atomic or guarded when shared across ISR and foreground code: only the RX queue state shared between ISR and foreground needs guarding; if a platform uses DMA for TX, DMA synchronization remains the platform adapter's responsibility
+- [ ] Defer expanded ring-buffer wraparound, overflow, underflow, and concurrent-ownership coverage to the Native Test Environment phase so those tests can grow with the RX/TX queue refactors
 
 ## Receive Queue Refactor
 
@@ -56,13 +56,14 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 
 - [ ] Extend the native test harness to inject bytes through an ISR-like entry point one byte at a time
 - [ ] Add deterministic tests for receive timeout when byte capture happens asynchronously but timeout expiry is handled in foreground code
+- [ ] Expand ring-buffer tests to cover wraparound, overflow, underflow, and concurrent ownership assumptions alongside the later RX/TX queue work
 - [ ] Add tests for ring-buffer overflow on RX and TX paths
 - [ ] Add tests for queued TX plus echo-capable local feedback while another frame is still pending
 - [ ] Add tests for queue behavior during collisions, malformed frames, and self-echo traffic
 
 ## Implementation Order
 
-- [ ] Implement and test the internal ring-buffer primitive first
+- [x] Implement and test the internal ring-buffer primitive first
 - [ ] Move RX byte capture onto the ring buffer second while keeping foreground parsing unchanged
 - [ ] Add TX queueing third
 - [ ] Introduce the ISR byte-ingest API fourth

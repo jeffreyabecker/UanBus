@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "PanBusDiscovery.h"
+#include "PanBusRingBuffer.h"
 #include "PanBusT.h"
 
 struct PinWriteEvent {
@@ -368,3 +369,4 @@ void run_panbus_receive_tests();
 void run_panbus_channel_tests();
 void run_panbus_format_tests();
 void run_panbus_discovery_tests();
+void run_panbus_ring_buffer_tests();

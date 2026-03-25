@@ -4,103 +4,82 @@
 
 namespace {
 
-using TestDiscoveryDirectory = uanbus_discovery::Directory<TestUanBusT, 8>;
-using TestPeripheralDiscovery = uanbus_discovery::Directory<TestUanBusT, 0>;
+using TestDiscovery = uanbus_discovery::Discovery<TestUanBusT>;
 
 void test_send_announcement_uses_discovery_payload(void) {
   TwoNodeFixture fixture;
-  TestDiscoveryDirectory discovery;
+  TestDiscovery discovery;
   TestUanBusT::Frame frame = {};
-  TestDiscoveryDirectory::Message message;
+  TestDiscovery::Message message;
 
   TEST_ASSERT_TRUE(discovery.sendAnnouncement(fixture.first.bus));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
-  TEST_ASSERT_EQUAL_UINT(TestDiscoveryDirectory::PayloadSize, frame.length);
-  TEST_ASSERT_TRUE(TestDiscoveryDirectory::decode(frame.payload, frame.length, message));
+  TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
+  TEST_ASSERT_TRUE(TestDiscovery::decode(frame.payload, frame.length, message));
   TEST_ASSERT_EQUAL_UINT8(uanbus_discovery::ConnectionAnnouncement, message.type);
 }
 
-void test_enumeration_request_triggers_response_and_tracks_devices(void) {
+void test_enumeration_request_triggers_response(void) {
   TwoNodeFixture fixture;
-  TestDiscoveryDirectory first_discovery;
-  TestDiscoveryDirectory second_discovery;
+  TestDiscovery first_discovery;
+  TestDiscovery second_discovery;
   TestUanBusT::Frame frame = {};
 
   TEST_ASSERT_TRUE(first_discovery.sendEnumerationRequest(fixture.first.bus));
 
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
-  TEST_ASSERT_EQUAL_UINT(TestDiscoveryDirectory::PayloadSize, frame.length);
+  TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
   TEST_ASSERT_TRUE(second_discovery.handleFrame(fixture.second.bus, frame, 10U));
-  TEST_ASSERT_EQUAL_UINT(1, second_discovery.size());
-  TEST_ASSERT_NOT_NULL(second_discovery.find(1));
 
   TEST_ASSERT_TRUE(fixture.first.bus.receive(frame));
-  TEST_ASSERT_EQUAL_UINT(TestDiscoveryDirectory::PayloadSize, frame.length);
+  TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
   TEST_ASSERT_TRUE(first_discovery.handleFrame(fixture.first.bus, frame, 20U, false));
-  TEST_ASSERT_EQUAL_UINT(1, first_discovery.size());
-  TEST_ASSERT_NOT_NULL(first_discovery.find(2));
 }
 
-void test_prune_expired_removes_stale_devices(void) {
+void test_handle_frame_accepts_announcement_without_response(void) {
   TwoNodeFixture fixture;
-  TestDiscoveryDirectory discovery;
+  TestDiscovery discovery;
   TestUanBusT::Frame frame = {};
 
   TEST_ASSERT_TRUE(discovery.sendAnnouncement(fixture.first.bus));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
-  TEST_ASSERT_EQUAL_UINT(TestDiscoveryDirectory::PayloadSize, frame.length);
+  TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
   TEST_ASSERT_TRUE(discovery.handleFrame(fixture.second.bus, frame, 15U, false));
-  TEST_ASSERT_NOT_NULL(discovery.find(1));
-
-  discovery.pruneExpired(40U, 10U);
-  TEST_ASSERT_NULL(discovery.find(1));
-  TEST_ASSERT_EQUAL_UINT(0, discovery.size());
-}
-
-void test_peripheral_discovery_auto_responds_without_tracking_devices(void) {
-  TwoNodeFixture fixture;
-  TestDiscoveryDirectory controller_discovery;
-  TestPeripheralDiscovery peripheral_discovery;
-  TestUanBusT::Frame frame = {};
-
-  TEST_ASSERT_TRUE(controller_discovery.sendEnumerationRequest(fixture.first.bus));
-
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
-  TEST_ASSERT_EQUAL_UINT(TestDiscoveryDirectory::PayloadSize, frame.length);
-  TEST_ASSERT_TRUE(peripheral_discovery.handleFrame(fixture.second.bus, frame, 10U));
-  TEST_ASSERT_EQUAL_UINT(0, peripheral_discovery.size());
-  TEST_ASSERT_NULL(peripheral_discovery.find(1));
-  TEST_ASSERT_NULL(peripheral_discovery.entry(0));
-
-  TEST_ASSERT_TRUE(fixture.first.bus.receive(frame));
-  TEST_ASSERT_EQUAL_UINT(TestDiscoveryDirectory::PayloadSize, frame.length);
-  TEST_ASSERT_TRUE(controller_discovery.handleFrame(fixture.first.bus, frame, 20U, false));
-  TEST_ASSERT_EQUAL_UINT(1, controller_discovery.size());
-  TEST_ASSERT_NOT_NULL(controller_discovery.find(2));
-}
-
-void test_peripheral_discovery_can_ignore_requests_without_state(void) {
-  TwoNodeFixture fixture;
-  TestDiscoveryDirectory controller_discovery;
-  TestPeripheralDiscovery peripheral_discovery;
-  TestUanBusT::Frame frame = {};
-
-  TEST_ASSERT_TRUE(controller_discovery.sendEnumerationRequest(fixture.first.bus));
-
-  TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
-  TEST_ASSERT_EQUAL_UINT(TestDiscoveryDirectory::PayloadSize, frame.length);
-  TEST_ASSERT_TRUE(peripheral_discovery.handleFrame(fixture.second.bus, frame, 10U, false));
-  TEST_ASSERT_EQUAL_UINT(0, peripheral_discovery.size());
-
   TEST_ASSERT_FALSE(fixture.first.bus.receive(frame));
+}
+
+void test_handle_frame_can_ignore_requests_without_response(void) {
+  TwoNodeFixture fixture;
+  TestDiscovery controller_discovery;
+  TestDiscovery discovery;
+  TestUanBusT::Frame frame = {};
+
+  TEST_ASSERT_TRUE(controller_discovery.sendEnumerationRequest(fixture.first.bus));
+
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
+  TEST_ASSERT_EQUAL_UINT(TestDiscovery::PayloadSize, frame.length);
+  TEST_ASSERT_TRUE(discovery.handleFrame(fixture.second.bus, frame, 10U, false));
+  TEST_ASSERT_FALSE(fixture.first.bus.receive(frame));
+}
+
+void test_non_discovery_payload_is_ignored(void) {
+  TwoNodeFixture fixture;
+  TestDiscovery discovery;
+  TestUanBusT::Frame frame = {};
+  static const uint8_t payload[] = {'n', 'o', 'p', 'e'};
+
+  TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
+
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(frame));
+  TEST_ASSERT_FALSE(discovery.handleFrame(fixture.second.bus, frame, 10U, false));
 }
 
 }  // namespace
 
 void run_uanbus_discovery_tests() {
   RUN_TEST(test_send_announcement_uses_discovery_payload);
-  RUN_TEST(test_enumeration_request_triggers_response_and_tracks_devices);
-  RUN_TEST(test_prune_expired_removes_stale_devices);
-  RUN_TEST(test_peripheral_discovery_auto_responds_without_tracking_devices);
-  RUN_TEST(test_peripheral_discovery_can_ignore_requests_without_state);
+  RUN_TEST(test_enumeration_request_triggers_response);
+  RUN_TEST(test_handle_frame_accepts_announcement_without_response);
+  RUN_TEST(test_handle_frame_can_ignore_requests_without_response);
+  RUN_TEST(test_non_discovery_payload_is_ignored);
 }

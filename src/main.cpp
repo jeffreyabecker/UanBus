@@ -23,7 +23,25 @@ namespace
                  BusSerial,
                  kRs485ReceiverEnablePin,
                  kRs485DriverEnablePin);
-  uanbus_discovery::Directory<UanBus, 0> Discovery;
+  uanbus_discovery::Discovery<UanBus> Discovery;
+
+  void handleReceivedFrame(void *, const UanBus::Frame &frame)
+  {
+    if (Discovery.handleFrame(Network, frame, static_cast<uint32_t>(millis())))
+    {
+      Serial.print("Discovery update from ");
+      Serial.println(frame.source);
+      return;
+    }
+
+    Serial.print("RX from ");
+    Serial.print(frame.source);
+    Serial.print(" len=");
+    Serial.print(frame.length);
+    Serial.print(" data=");
+    Serial.write(frame.payload, frame.length);
+    Serial.println();
+  }
 }
 
 void setup()
@@ -38,6 +56,7 @@ void setup()
   delay(200);
   Serial.println("ESP32 Arduino PlatformIO project started");
   Serial.println("RS485 peer network ready");
+  Network.onReceive(handleReceivedFrame, NULL);
   Discovery.sendEnumerationRequest(Network);
 }
 
@@ -64,24 +83,5 @@ void loop()
     last_announcement_ms = now_ms;
     const bool sent = Discovery.sendAnnouncement(Network);
     Serial.println(sent ? "RS485 broadcast sent" : "RS485 broadcast deferred");
-  }
-
-  UanBus::Frame frame = {};
-  if (Network.receive(frame))
-  {
-    if (Discovery.handleFrame(Network, frame, static_cast<uint32_t>(now_ms)))
-    {
-      Serial.print("Discovery update from ");
-      Serial.println(frame.source);
-      return;
-    }
-
-    Serial.print("RX from ");
-    Serial.print(frame.source);
-    Serial.print(" len=");
-    Serial.print(frame.length);
-    Serial.print(" data=");
-    Serial.write(frame.payload, frame.length);
-    Serial.println();
   }
 }

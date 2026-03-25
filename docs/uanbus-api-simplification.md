@@ -11,6 +11,17 @@ The goal is to make the common case easy:
 
 The current implementation already supports those operations, but the public surface still exposes several details that are more useful to the transport implementation than to ordinary users.
 
+## Current Status
+
+The main parts of this simplification are now implemented.
+
+- the public receive path uses a single owned `Frame` type
+- the public advanced send path also uses that same `Frame` type
+- the simple payload send path remains the default
+- control helpers remain small: `makeControl(...)`, `controlData(...)`, and `protocolVersion(...)`
+- the Arduino-facing `UanBus` type is now a thin facade over `ArduinoUanBusEngine`
+- advanced byte-ingest hooks remain available on `UanBusT` / `ArduinoUanBusEngine`, not on the normal `UanBus` facade
+
 ## Design Goals
 
 - Keep the low-level engine intact.
@@ -19,9 +30,9 @@ The current implementation already supports those operations, but the public sur
 - Preserve zero-allocation behavior.
 - Keep control-field handling available without forcing every user to understand packed bits.
 
-## Current Pain Points
+## Previous Pain Points
 
-### Receive Uses Caller-Managed Scratch State
+### Previously, Receive Used Caller-Managed Scratch State
 
 `receive(FrameView &frame)` requires the caller to provide:
 
@@ -34,13 +45,17 @@ Then the same object is overwritten with:
 - actual payload length
 - copied payload bytes
 
-That contract is efficient, but it is not obvious from the signature.
+That contract was efficient, but it was not obvious from the signature.
 
-### The Main Public Type Is Still The Engine Type
+This has now been replaced by `receive(Frame &frame)` with owned payload storage.
+
+### Previously, The Main Public Type Was Still The Engine Type
 
 `UanBusT<SerialBaudRate, TSerial, TGPIO, MTU>` is a good implementation type, but it is not the simplest first-contact API for users.
 
 Most users want a bus object, not a policy/type-composition exercise.
+
+For Arduino-facing usage, this is now addressed by exposing `UanBus` as a facade wrapper and retaining `ArduinoUanBusEngine` as the lower-level engine type.
 
 ### Advanced Receive Ingest Methods Sit Next To Normal App Methods
 
@@ -187,6 +202,8 @@ Advanced integration hooks can therefore be either:
 
 The main simplification is conceptual: ordinary app code should not need to care how bytes enter the framing engine.
 
+The current implementation takes the lower-level type approach for Arduino-facing code: `UanBus` exposes the normal application surface, while `ArduinoUanBusEngine` retains the more advanced transport hooks.
+
 ### 5. Prefer A Concrete Public Alias Or Facade
 
 This is the next design area to explore after the public frame and simple send/receive cleanup.
@@ -317,23 +334,26 @@ In other words:
 
 `UanBusT` can still exist as the engine for policy-based composition, testing, and platform adapters.
 
-## Sketch Of A Simpler Public API
+For the current Arduino integration, this direction is now implemented as:
 
-This is not a final proposal, only a directionally simpler shape.
+- `UanBus` -> normal application-facing facade
+- `ArduinoUanBusEngine` -> lower-level advanced engine
+
+## Current Public API Direction
+
+The current Arduino-facing shape is effectively:
 
 ```cpp
-template <typename TSerial, typename TGPIO, uint32_t BaudRate, size_t MTU>
-class UanBus
+using ArduinoUanBusEngine = UanBusT<2500000, HardwareSerial, ArduinoGpio, 512>;
+
+class ArduinoUanBus
 {
 public:
-    using Frame = UanBusFrame<MaxPayloadSize>;
-
-    static constexpr size_t MaxPayloadSize = /* ... */;
-    static constexpr uint8_t BroadcastId = 0xFF;
-
-    UanBus(uint8_t node_id, TSerial &serial, const TGPIO &gpio);
+    using Frame = ArduinoUanBusEngine::Frame;
 
     void poll();
+
+    int available();
 
     bool send(uint8_t destination,
               const uint8_t *payload,
@@ -342,16 +362,14 @@ public:
     bool send(const Frame &frame);
 
     bool receive(Frame &frame);
-
-    int available();
 };
 ```
 
-The main difference is that the public API reads as an application API instead of a transport primitive set, and it only exposes one public frame-shaped type.
+The main difference is that the public API now reads as an application API instead of a transport primitive set, and it only exposes one public frame-shaped type.
 
 ## Migration Strategy
 
-This can be introduced incrementally.
+This was introduced incrementally.
 
 ### Phase 1
 
@@ -363,6 +381,8 @@ Replace the split public frame model with a single public owned frame type:
 
 During this phase, any remaining internal view helpers can stay internal.
 
+Status: completed.
+
 ### Phase 2
 
 Keep the simple send path as the default in all examples and higher-level code:
@@ -371,25 +391,33 @@ Keep the simple send path as the default in all examples and higher-level code:
 
 The key point is not to force ordinary callers through frame construction when they only want to send a payload.
 
+Status: completed.
+
 ### Phase 3
 
 Introduce a concrete facade or alias strategy so most end users do not need to see `UanBusT<...>` directly.
 
 The preferred direction is platform-specific concrete entry points for GPIO/platform binding, with a thin public facade layered over the templated engine where that improves the common application path.
 
+Status: completed for the Arduino-facing wrapper.
+
 ### Phase 4
 
 Re-evaluate whether the manual byte-ingest APIs should remain part of the default public surface.
 
+Status: completed for Arduino-facing usage by keeping byte-ingest on the lower-level engine instead of the facade.
+
 ## Recommendation
 
-The chosen next step is:
+The implemented result is:
 
-- implement the owned receive path
-- keep the simple payload send path as the default
-- consolidate to a single public frame struct
+- the owned receive path is the default public receive API
+- the simple payload send path remains the default public send API
+- a single public frame struct handles metadata-aware send/receive work
+- control helpers remain minimal
+- the Arduino-facing wrapper hides templates and advanced ingest hooks from ordinary users
 
-The control helper surface should remain essentially unchanged unless real usage demonstrates a stronger need.
+The control helper surface remains essentially unchanged unless real usage demonstrates a stronger need.
 
 This gives users one clear frame type for metadata-aware work, while keeping the normal send path lightweight.
 

@@ -38,21 +38,21 @@ This backlog turns the current simplification note into an implementation-orient
 
 - [x] preserve `send(destination, payload, payload_length)` as the primary send API
 - [x] support advanced metadata-aware send via the same public frame type
-- [ ] review examples and docs so ordinary callers are not pushed toward frame construction first
+- [x] review examples and docs so ordinary callers are not pushed toward frame construction first
 - [x] verify that default control handling remains implicit on the simple send path
 
 ### 4. Keep Control Helpers Minimal
 
-- [ ] retain the current helper surface: `makeControl(control_data)`, `controlData(control)`, and `protocolVersion(control)`
-- [ ] avoid adding new control-specific convenience APIs unless real usage demands them
-- [ ] update docs to consistently describe control as consumer metadata rather than a richer transport feature
+- [x] retain the current helper surface: `makeControl(control_data)`, `controlData(control)`, and `protocolVersion(control)`
+- [x] avoid adding new control-specific convenience APIs unless real usage demands them
+- [x] update docs to consistently describe control as consumer metadata rather than a richer transport feature
 
 ### 5. Layer Normal API Over Advanced Ingest API
 
 - [x] define the normal application-facing surface around `poll()`, `send(...)`, `receive(...)`, and `available()`
 - [x] decide whether advanced ingest hooks move to a lower-level type or remain grouped as explicitly advanced APIs
 - [x] keep ISR/manual ingest support available for specialized integrations
-- [ ] ensure the simplified surface is clearly presented as the default path in docs and examples
+- [x] ensure the simplified surface is clearly presented as the default path in docs and examples
 
 ### 6. Lean Into Platform-Specific Wrappers
 
@@ -70,18 +70,18 @@ This backlog turns the current simplification note into an implementation-orient
 
 ### 8. Update Documentation And Examples
 
-- [ ] update API examples to match the owned-frame receive path
-- [ ] update any docs that still describe packet-era or split-frame usage
-- [ ] document the normal-vs-advanced API split clearly
-- [ ] document the platform-wrapper approach for GPIO/platform binding
+- [x] update API examples to match the owned-frame receive path
+- [x] update any docs that still describe packet-era or split-frame usage
+- [x] document the normal-vs-advanced API split clearly
+- [x] document the platform-wrapper approach for GPIO/platform binding
 
 ### 9. Add Or Update Tests
 
-- [ ] add native tests for the new owned-frame receive path
-- [ ] add tests for advanced send via the single public frame type
-- [ ] update any tests that currently assume public `FrameView` usage
-- [ ] validate that existing framing and transport behavior remains unchanged
-- [ ] run native tests and relevant embedded builds after each API step
+- [x] add native tests for the new owned-frame receive path
+- [x] add tests for advanced send via the single public frame type
+- [x] update any tests that currently assume public `FrameView` usage
+- [x] validate that existing framing and transport behavior remains unchanged
+- [x] run native tests and relevant embedded builds after each API step
 
 ## Suggested Execution Order
 
@@ -92,8 +92,8 @@ This backlog turns the current simplification note into an implementation-orient
 5. Finalize the platform-wrapper story for GPIO and common user entry points.
 6. Sweep docs, examples, and tests.
 
-## Open Decisions To Resolve During Implementation
+## Resolved Decisions
 
-- whether the public frame type should be a fixed-capacity alias or remain templated internally with a concrete public alias
-- whether the common public entry point should be a thin facade, a concrete wrapper alias, or both
-- which existing documents should be updated immediately versus left as historical notes
+- the public frame type remains templated internally with a concrete public alias exposed through the wrapper and engine types
+- the common public entry point is a concrete wrapper backed by a thin facade over the lower-level engine
+- the simplification note and example code were updated immediately; older notes were removed rather than kept as active references

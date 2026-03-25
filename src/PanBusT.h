@@ -47,6 +47,27 @@ public:
         bool truncated;
     };
 
+    struct Packet
+    {
+        TIdentifier source;
+        TIdentifier destination;
+        uint8_t flags;
+        size_t length;
+        uint8_t payload[MaxPayloadSize];
+    };
+
+    struct StagedFrame
+    {
+        size_t length;
+        uint8_t raw_frame[MTU];
+    };
+
+    struct StagedTransmit
+    {
+        size_t encoded_length;
+        uint8_t wire_frame[1 + (MTU * 2U)];
+    };
+
     PanBusT(TIdentifier node_id,
             TSerial &serial,
             int driver_enable_pin)
@@ -54,18 +75,19 @@ public:
           gpio_(),
           driver_enable_pin_(driver_enable_pin),
           node_id_(node_id),
-                    rx_byte_queue_(),
-                    rx_packet_queue_(),
-                    tx_frame_queue_(),
+          rx_byte_queue_(),
+          rx_staged_frame_queue_(),
+          rx_packet_queue_(),
+          tx_staged_frame_queue_(),
           receiving_(false),
           escaping_(false),
           raw_length_(0),
           expected_length_(0),
-                    last_rx_byte_us_(0)
+          last_rx_byte_us_(0)
     {
-                const uint32_t seed_time_us = gpio_.micros();
+        const uint32_t seed_time_us = gpio_.micros();
         setDriverEnabled(false);
-                gpio_.randomSeed(static_cast<unsigned long>(seed_time_us) ^
+        gpio_.randomSeed(static_cast<unsigned long>(seed_time_us) ^
                          static_cast<unsigned long>(node_id_));
     }
 
@@ -190,7 +212,7 @@ public:
             return 0;
         }
 
-        return tx_frame_queue_.size();
+        return tx_staged_frame_queue_.size();
     }
 
     bool send(TIdentifier destination,
@@ -218,13 +240,13 @@ private:
                          size_t payload_length,
                          uint8_t flags)
     {
-        QueuedFrame frame;
-        if (!buildQueuedFrame(destination, payload, payload_length, flags, frame))
+        StagedTransmit frame;
+        if (!stageTransmit(destination, payload, payload_length, flags, frame))
         {
             return false;
         }
 
-        if (tx_frame_queue_.push(frame))
+        if (tx_staged_frame_queue_.push(frame))
         {
             return true;
         }
@@ -234,42 +256,21 @@ private:
 
     bool flushQueuedSendLocked()
     {
-        QueuedFrame frame;
-        if (!tx_frame_queue_.peek(frame))
+        StagedTransmit frame;
+        if (!tx_staged_frame_queue_.peek(frame))
         {
             return false;
         }
 
-        for (uint8_t attempt = 0; attempt <= MaxRetries; ++attempt)
+        if (!transmitStagedFrameLocked(frame))
         {
-            if (!waitForIdleWindowLocked(ChannelAccessTimeoutUs))
-            {
-                return false;
-            }
-
-            const uint16_t backoff_slots = randomBackoffSlots(attempt);
-            if (!waitBackoffLocked(backoff_slots))
-            {
-                continue;
-            }
-
-            QueuedFrame queued_frame;
-            if (!tx_frame_queue_.peek(queued_frame))
-            {
-                return false;
-            }
-
-            if (!writeQueuedFrameLocked(queued_frame))
-            {
-                tx_frame_queue_.pop(queued_frame);
-                return false;
-            }
-
-            tx_frame_queue_.pop(queued_frame);
-            return true;
+            StagedTransmit discarded_frame;
+            tx_staged_frame_queue_.pop(discarded_frame);
+            return false;
         }
 
-        return false;
+        StagedTransmit flushed_frame;
+        return tx_staged_frame_queue_.pop(flushed_frame);
     }
 
     bool sendLocked(TIdentifier destination,
@@ -277,6 +278,17 @@ private:
                     size_t payload_length,
                     uint8_t flags)
     {
+        StagedTransmit frame;
+        if (!stageTransmit(destination, payload, payload_length, flags, frame))
+        {
+            return false;
+        }
+
+        return transmitStagedFrameLocked(frame);
+    }
+
+    bool transmitStagedFrameLocked(const StagedTransmit &frame)
+    {
         for (uint8_t attempt = 0; attempt <= MaxRetries; ++attempt)
         {
             if (!waitForIdleWindowLocked(ChannelAccessTimeoutUs))
@@ -290,7 +302,7 @@ private:
                 continue;
             }
 
-            return writeFrameLocked(destination, payload, payload_length, flags);
+            return emitStagedTransmitLocked(frame);
         }
 
         return false;
@@ -298,13 +310,13 @@ private:
 
     void pollLocked()
     {
-        processCompletedReceiveFramesLocked();
+        promoteStagedFramesLocked();
         if (receiving_ && elapsedMicros(last_rx_byte_us_) > ReceiveTimeoutUs)
         {
             resetReceiverLocked();
         }
         pumpReceiveLocked();
-        processCompletedReceiveFramesLocked();
+        promoteStagedFramesLocked();
     }
 
     static constexpr uint8_t FrameDelimiter = 0x7E;
@@ -327,27 +339,6 @@ private:
     static constexpr size_t HeaderSize =
         1 + 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
     static constexpr size_t FrameOverhead = HeaderSize + sizeof(TCrc);
-
-    struct Packet
-    {
-        TIdentifier source;
-        TIdentifier destination;
-        uint8_t flags;
-        size_t length;
-        uint8_t payload[MaxPayloadSize];
-    };
-
-    struct CompletedFrame
-    {
-        size_t length;
-        uint8_t raw_frame[MTU];
-    };
-
-    struct QueuedFrame
-    {
-        size_t encoded_length;
-        uint8_t wire_frame[1 + (MTU * 2U)];
-    };
 
     uint32_t elapsedMicros(uint32_t start_us) const
     {
@@ -466,7 +457,7 @@ private:
 
         if (expected_length_ != 0 && raw_length_ == expected_length_)
         {
-            const bool queued = queueCompletedFrameLocked();
+            const bool queued = stageReceivedFrameLocked();
             resetReceiverLocked();
             return queued;
         }
@@ -474,42 +465,60 @@ private:
         return true;
     }
 
-    bool queueCompletedFrameLocked()
+    bool stageReceivedFrameLocked()
     {
-        CompletedFrame frame;
+        StagedFrame frame;
         frame.length = raw_length_;
         if (frame.length != 0)
         {
             memcpy(frame.raw_frame, rx_raw_buffer_, frame.length);
         }
 
-        return rx_completed_frame_queue_.push(frame);
+        return rx_staged_frame_queue_.push(frame);
     }
 
-    void processCompletedReceiveFramesLocked()
+    void promoteStagedFramesLocked()
     {
-        CompletedFrame frame;
+        StagedFrame frame;
         size_t available_packet_slots =
             rx_packet_queue_.empty() ? MaxReceiveQueueDepth : 0U;
 
-        while (rx_completed_frame_queue_.pop(frame))
+        while (rx_staged_frame_queue_.pop(frame))
         {
-            tryCommitReceivedFrameLocked(frame, available_packet_slots);
+            tryPromoteStagedFrameLocked(frame, available_packet_slots);
         }
     }
 
-    void tryCommitReceivedFrameLocked(const CompletedFrame &frame,
-                                      size_t &available_packet_slots)
+    void tryPromoteStagedFrameLocked(const StagedFrame &frame,
+                                     size_t &available_packet_slots)
+    {
+        Packet packet;
+        if (!tryBuildReceivedPacketLocked(frame, packet))
+        {
+            return;
+        }
+
+        if (available_packet_slots == 0)
+        {
+            return;
+        }
+
+        rx_packet_queue_.push(packet);
+        --available_packet_slots;
+    }
+
+    bool tryBuildReceivedPacketLocked(const StagedFrame &frame,
+                                      Packet &packet) const
     {
         if (frame.length < FrameOverhead)
         {
-            return;
+            return false;
         }
 
         const uint8_t *raw_frame = frame.raw_frame;
         if (raw_frame[0] != ProtocolVersion)
         {
-            return;
+            return false;
         }
 
         const size_t crc_offset = frame.length - sizeof(TCrc);
@@ -517,7 +526,7 @@ private:
         const TCrc computed_crc = computeCrc(raw_frame, crc_offset);
         if (computed_crc != expected_crc)
         {
-            return;
+            return false;
         }
 
         const size_t source_offset = 2;
@@ -532,20 +541,14 @@ private:
 
         if (source == node_id_)
         {
-            return;
+            return false;
         }
 
         if (destination != node_id_ && destination != BroadcastId)
         {
-            return;
+            return false;
         }
 
-        if (available_packet_slots == 0)
-        {
-            return;
-        }
-
-        Packet packet;
         packet.source = source;
         packet.destination = destination;
         packet.flags = raw_frame[1];
@@ -555,8 +558,7 @@ private:
             memcpy(packet.payload, &raw_frame[payload_offset], payload_length);
         }
 
-        rx_packet_queue_.push(packet);
-        --available_packet_slots;
+        return true;
     }
 
     bool waitForIdleWindowLocked(uint32_t timeout_us)
@@ -599,11 +601,11 @@ private:
         return true;
     }
 
-    bool buildQueuedFrame(TIdentifier destination,
-                          const uint8_t *payload,
-                          size_t payload_length,
-                          uint8_t flags,
-                          QueuedFrame &frame)
+    bool stageTransmit(TIdentifier destination,
+                       const uint8_t *payload,
+                       size_t payload_length,
+                       uint8_t flags,
+                       StagedTransmit &frame)
     {
         const size_t raw_length =
             buildRawFrame(destination, payload, payload_length, flags, tx_raw_buffer_);
@@ -616,7 +618,7 @@ private:
         return true;
     }
 
-    bool writeQueuedFrameLocked(const QueuedFrame &frame)
+    bool emitStagedTransmitLocked(const StagedTransmit &frame)
     {
         setDriverEnabled(true);
         gpio_.delayMicroseconds(TurnaroundTimeUs);
@@ -637,24 +639,10 @@ private:
         return bytes_written == frame.encoded_length;
     }
 
-    bool handleFullTransmitQueue(const QueuedFrame &frame)
+    bool handleFullTransmitQueue(const StagedTransmit &frame)
     {
-        return TxQueueFullPolicy::template onFull<PanBusRingBuffer<QueuedFrame, MaxTransmitQueueDepth>,
-                                                  QueuedFrame>(tx_frame_queue_, frame);
-    }
-
-    bool writeFrameLocked(TIdentifier destination,
-                          const uint8_t *payload,
-                          size_t payload_length,
-                          uint8_t flags)
-    {
-        QueuedFrame frame;
-        if (!buildQueuedFrame(destination, payload, payload_length, flags, frame))
-        {
-            return false;
-        }
-
-        return writeQueuedFrameLocked(frame);
+        return TxQueueFullPolicy::template onFull<PanBusRingBuffer<StagedTransmit, MaxTransmitQueueDepth>,
+                                                  StagedTransmit>(tx_staged_frame_queue_, frame);
     }
 
     size_t buildRawFrame(TIdentifier destination,
@@ -862,9 +850,9 @@ private:
     int driver_enable_pin_;
     TIdentifier node_id_;
     PanBusRingBuffer<uint8_t, MaxReceiveByteQueueDepth> rx_byte_queue_;
-    PanBusRingBuffer<CompletedFrame, MaxReceiveQueueDepth> rx_completed_frame_queue_;
+    PanBusRingBuffer<StagedFrame, MaxReceiveQueueDepth> rx_staged_frame_queue_;
     PanBusRingBuffer<Packet, MaxReceiveQueueDepth> rx_packet_queue_;
-    PanBusRingBuffer<QueuedFrame, MaxTransmitQueueDepth> tx_frame_queue_;
+    PanBusRingBuffer<StagedTransmit, MaxTransmitQueueDepth> tx_staged_frame_queue_;
     bool receiving_;
     bool escaping_;
     size_t raw_length_;

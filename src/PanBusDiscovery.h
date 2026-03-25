@@ -15,21 +15,12 @@ namespace panbus_discovery
         EnumerationResponse = 3
     };
 
-    template <typename TBus, size_t MaxDevices>
-    class Directory
+    template <typename TBus>
+    struct DirectoryCommon
     {
-    public:
         using PacketView = typename TBus::PacketView;
         using Identifier = typename std::remove_cv<
             typename std::remove_reference<decltype(std::declval<PacketView &>().source)>::type>::type;
-
-        struct DeviceInfo
-        {
-            Identifier node_id;
-            uint32_t last_seen_ms;
-            uint8_t last_message_type;
-            bool occupied;
-        };
 
         struct Message
         {
@@ -40,17 +31,6 @@ namespace panbus_discovery
         static constexpr uint8_t Signature1 = 'D';
         static constexpr uint8_t Version = 1;
         static constexpr size_t PayloadSize = 4;
-
-        Directory() : count_(0)
-        {
-            for (size_t index = 0; index < MaxDevices; ++index)
-            {
-                devices_[index].node_id = 0;
-                devices_[index].last_seen_ms = 0;
-                devices_[index].last_message_type = 0;
-                devices_[index].occupied = false;
-            }
-        }
 
         static bool sendEnumerationRequest(TBus &bus)
         {
@@ -86,6 +66,52 @@ namespace panbus_discovery
 
             message.type = payload[3];
             return true;
+        }
+
+    protected:
+        static bool sendMessage(TBus &bus, Identifier destination, uint8_t type)
+        {
+            uint8_t payload[PayloadSize];
+            payload[0] = Signature0;
+            payload[1] = Signature1;
+            payload[2] = Version;
+            payload[3] = type;
+            return bus.send(destination, payload, PayloadSize);
+        }
+    };
+
+    template <typename TBus, size_t MaxDevices>
+    class Directory : private DirectoryCommon<TBus>
+    {
+    public:
+        using Common = DirectoryCommon<TBus>;
+        using PacketView = typename Common::PacketView;
+        using Identifier = typename Common::Identifier;
+        using Message = typename Common::Message;
+
+        using Common::PayloadSize;
+        using Common::decode;
+        using Common::sendAnnouncement;
+        using Common::sendEnumerationRequest;
+        using Common::sendEnumerationResponse;
+
+        struct DeviceInfo
+        {
+            Identifier node_id;
+            uint32_t last_seen_ms;
+            uint8_t last_message_type;
+            bool occupied;
+        };
+
+        Directory() : count_(0)
+        {
+            for (size_t index = 0; index < MaxDevices; ++index)
+            {
+                devices_[index].node_id = 0;
+                devices_[index].last_seen_ms = 0;
+                devices_[index].last_message_type = 0;
+                devices_[index].occupied = false;
+            }
         }
 
         bool handlePacket(TBus &bus,
@@ -156,16 +182,6 @@ namespace panbus_discovery
         }
 
     private:
-        static bool sendMessage(TBus &bus, Identifier destination, uint8_t type)
-        {
-            uint8_t payload[PayloadSize];
-            payload[0] = Signature0;
-            payload[1] = Signature1;
-            payload[2] = Version;
-            payload[3] = type;
-            return bus.send(destination, payload, PayloadSize);
-        }
-
         void upsert(Identifier node_id, uint32_t now_ms, uint8_t message_type)
         {
             for (size_t index = 0; index < MaxDevices; ++index)
@@ -201,5 +217,57 @@ namespace panbus_discovery
 
         DeviceInfo devices_[MaxDevices];
         size_t count_;
+    };
+
+    template <typename TBus>
+    class Directory<TBus, 0> : private DirectoryCommon<TBus>
+    {
+    public:
+        using Common = DirectoryCommon<TBus>;
+        using PacketView = typename Common::PacketView;
+        using Identifier = typename Common::Identifier;
+        using Message = typename Common::Message;
+
+        using Common::PayloadSize;
+        using Common::decode;
+        using Common::sendAnnouncement;
+        using Common::sendEnumerationRequest;
+        using Common::sendEnumerationResponse;
+
+        struct DeviceInfo
+        {
+            Identifier node_id;
+            uint32_t last_seen_ms;
+            uint8_t last_message_type;
+            bool occupied;
+        };
+
+        bool handlePacket(TBus &bus,
+                          const PacketView &packet,
+                          uint32_t,
+                          bool auto_respond = true)
+        {
+            Message message;
+            if (!decode(packet.payload, packet.length, message))
+            {
+                return false;
+            }
+
+            if (auto_respond && message.type == EnumerationRequest &&
+                packet.destination == TBus::BroadcastId)
+            {
+                sendEnumerationResponse(bus, packet.source);
+            }
+
+            return true;
+        }
+
+        void pruneExpired(uint32_t, uint32_t) {}
+
+        size_t size() const { return 0; }
+
+        const DeviceInfo *find(Identifier) const { return NULL; }
+
+        const DeviceInfo *entry(size_t) const { return NULL; }
     };
 } // namespace panbus_discovery

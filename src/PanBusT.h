@@ -77,10 +77,9 @@ public:
           gpio_(),
           driver_enable_pin_(driver_enable_pin),
           node_id_(node_id),
-          rx_byte_queue_(),
-          rx_staged_frame_queue_(),
-          rx_packet_queue_(),
+                    rx_frame_queue_(),
           tx_staged_frame_queue_(),
+                    rx_frame_admission_slots_(0),
           receiving_(false),
           escaping_(false),
           raw_length_(0),
@@ -132,7 +131,7 @@ public:
 
         pollLocked();
         Packet packet;
-        if (!rx_packet_queue_.peek(packet))
+        if (!tryPeekReceivedPacketLocked(packet))
         {
             return 0;
         }
@@ -155,7 +154,7 @@ public:
 
         pollLocked();
         Packet packet;
-        if (!rx_packet_queue_.pop(packet))
+        if (!tryPopReceivedPacketLocked(packet))
         {
             return false;
         }
@@ -312,13 +311,13 @@ private:
 
     void pollLocked()
     {
-        promoteStagedFramesLocked();
+        closeReceiveAdmissionWindowLocked();
         if (receiving_ && elapsedMicros(last_rx_byte_us_) > ReceiveTimeoutUs)
         {
             resetReceiverLocked();
         }
         pumpReceiveLocked();
-        promoteStagedFramesLocked();
+        closeReceiveAdmissionWindowLocked();
     }
 
     static constexpr uint8_t FrameDelimiter = 0x7E;
@@ -335,7 +334,6 @@ private:
     static constexpr uint32_t ChannelAccessTimeoutUs = CharacterTimeUs * 128U;
     static constexpr uint16_t MaxBackoffSlots = 16U;
     static constexpr uint8_t MaxRetries = 4U;
-    static constexpr size_t MaxReceiveByteQueueDepth = 1U + (MTU * 2U);
     static constexpr size_t MaxReceiveQueueDepth = ReceiveQueueDepth;
     static constexpr size_t MaxTransmitQueueDepth = TransmitQueueDepth;
     static constexpr size_t HeaderSize =
@@ -358,15 +356,6 @@ private:
 
         while (serial_.available() > 0)
         {
-            if (rx_byte_queue_.full())
-            {
-                drainReceiveByteQueueLocked();
-                if (rx_byte_queue_.full())
-                {
-                    break;
-                }
-            }
-
             uint8_t byte = 0;
             if (serial_.readBytes(&byte, 1) != 1)
             {
@@ -374,29 +363,13 @@ private:
             }
 
             ++bytes_read;
-            if (!queueReceivedByteLocked(byte))
+            if (!handleReceivedByteLocked(byte, gpio_.micros()))
             {
                 break;
             }
         }
 
-        drainReceiveByteQueueLocked();
-
         return bytes_read;
-    }
-
-    bool queueReceivedByteLocked(uint8_t byte)
-    {
-        return rx_byte_queue_.push(byte);
-    }
-
-    void drainReceiveByteQueueLocked()
-    {
-        uint8_t byte = 0;
-        while (rx_byte_queue_.pop(byte))
-        {
-            handleReceivedByteLocked(byte, gpio_.micros());
-        }
     }
 
     bool handleReceivedByteLocked(uint8_t byte, uint32_t timestamp_us)
@@ -469,6 +442,16 @@ private:
 
     bool stageReceivedFrameLocked()
     {
+        if (rx_frame_admission_slots_ == 0)
+        {
+            if (!rx_frame_queue_.empty())
+            {
+                return false;
+            }
+
+            rx_frame_admission_slots_ = MaxReceiveQueueDepth;
+        }
+
         StagedFrame frame;
         frame.length = raw_length_;
         if (frame.length != 0)
@@ -476,37 +459,52 @@ private:
             memcpy(frame.raw_frame, rx_raw_buffer_, frame.length);
         }
 
-        return rx_staged_frame_queue_.push(frame);
+        if (!rx_frame_queue_.push(frame))
+        {
+            rx_frame_admission_slots_ = 0;
+            return false;
+        }
+
+        --rx_frame_admission_slots_;
+        return true;
     }
 
-    void promoteStagedFramesLocked()
+    void closeReceiveAdmissionWindowLocked()
+    {
+        if (!rx_frame_queue_.empty())
+        {
+            rx_frame_admission_slots_ = 0;
+        }
+    }
+
+    bool tryPeekReceivedPacketLocked(Packet &packet)
     {
         StagedFrame frame;
-        size_t available_packet_slots =
-            rx_packet_queue_.empty() ? MaxReceiveQueueDepth : 0U;
-
-        while (rx_staged_frame_queue_.pop(frame))
+        while (rx_frame_queue_.peek(frame))
         {
-            tryPromoteStagedFrameLocked(frame, available_packet_slots);
+            if (tryBuildReceivedPacketLocked(frame, packet))
+            {
+                return true;
+            }
+
+            rx_frame_queue_.pop(frame);
         }
+
+        return false;
     }
 
-    void tryPromoteStagedFrameLocked(const StagedFrame &frame,
-                                     size_t &available_packet_slots)
+    bool tryPopReceivedPacketLocked(Packet &packet)
     {
-        Packet packet;
-        if (!tryBuildReceivedPacketLocked(frame, packet))
+        StagedFrame frame;
+        while (rx_frame_queue_.pop(frame))
         {
-            return;
+            if (tryBuildReceivedPacketLocked(frame, packet))
+            {
+                return true;
+            }
         }
 
-        if (available_packet_slots == 0)
-        {
-            return;
-        }
-
-        rx_packet_queue_.push(packet);
-        --available_packet_slots;
+        return false;
     }
 
     bool tryBuildReceivedPacketLocked(const StagedFrame &frame,
@@ -910,10 +908,9 @@ private:
     mutable Lock lock_;
     int driver_enable_pin_;
     TIdentifier node_id_;
-    PanBusRingBuffer<uint8_t, MaxReceiveByteQueueDepth> rx_byte_queue_;
-    PanBusRingBuffer<StagedFrame, MaxReceiveQueueDepth> rx_staged_frame_queue_;
-    PanBusRingBuffer<Packet, MaxReceiveQueueDepth> rx_packet_queue_;
+    PanBusRingBuffer<StagedFrame, MaxReceiveQueueDepth> rx_frame_queue_;
     PanBusRingBuffer<StagedTransmit, MaxTransmitQueueDepth> tx_staged_frame_queue_;
+    size_t rx_frame_admission_slots_;
     bool receiving_;
     bool escaping_;
     size_t raw_length_;

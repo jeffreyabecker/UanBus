@@ -67,9 +67,19 @@ namespace uanbus_detail
             return static_cast<uint16_t>(DefaultControl | (control_data & ControlDataMask));
         }
 
+        static constexpr uint16_t controlData(uint16_t control)
+        {
+            return static_cast<uint16_t>(control & ControlDataMask);
+        }
+
         static constexpr uint8_t versionFromControl(uint16_t control)
         {
             return static_cast<uint8_t>(control >> VersionShift);
+        }
+
+        static constexpr uint8_t protocolVersion(uint16_t control)
+        {
+            return versionFromControl(control);
         }
 
         void poll(uint32_t now_us, uint32_t receive_timeout_us)

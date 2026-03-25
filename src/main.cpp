@@ -66,11 +66,8 @@ void loop()
     Serial.println(sent ? "RS485 broadcast sent" : "RS485 broadcast deferred");
   }
 
-  UanBus::FrameView frame;
-  uint8_t payload[UanBus::MaxPayloadSize];
-  frame.payload = payload;
-  frame.length = sizeof(payload);
-  if (Network.receive(frame) != 0)
+  UanBus::Frame frame = {};
+  if (Network.receive(frame))
   {
     if (Discovery.handleFrame(Network, frame, static_cast<uint32_t>(now_ms)))
     {

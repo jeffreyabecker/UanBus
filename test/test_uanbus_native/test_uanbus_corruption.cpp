@@ -74,8 +74,7 @@ void test_corrupted_escape_sequence_does_not_deliver_packet(void) {
 void test_overlong_raw_frame_resets_receiver_and_allows_recovery(void) {
   TwoNodeFixture fixture;
   std::vector<uint8_t> raw_overflow(1U + 129U, 0x11U);
-  TestUanBusT::FrameView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
+  TestUanBusT::Frame result = {};
   static const uint8_t payload[] = {'o', 'k'};
   raw_overflow[0] = 0x7EU;
 
@@ -83,16 +82,14 @@ void test_overlong_raw_frame_resets_receiver_and_allows_recovery(void) {
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result));
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, result.payload, sizeof(payload));
 }
 
 void test_stray_escape_byte_times_out_and_allows_recovery(void) {
   TwoNodeFixture fixture;
-  TestUanBusT::FrameView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
+  TestUanBusT::Frame result = {};
   static const uint8_t payload[] = {'r', 'e', 'c'};
   const std::vector<uint8_t> malformed = {0x7EU, 0x7DU};
 
@@ -102,10 +99,9 @@ void test_stray_escape_byte_times_out_and_allows_recovery(void) {
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result));
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, result.payload, sizeof(payload));
 }
 
 }  // namespace

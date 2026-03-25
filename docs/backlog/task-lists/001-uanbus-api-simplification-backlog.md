@@ -21,25 +21,25 @@ This backlog turns the current simplification note into an implementation-orient
 
 ### 1. Consolidate The Public Frame Model
 
-- [ ] define the final public `UanBusFrame` shape with owned payload storage
-- [ ] decide where payload capacity is fixed for the public type
-- [ ] remove public dependence on a separate `FrameView` type for normal usage
-- [ ] keep any remaining view-style helpers internal to framing/transport code
-- [ ] update example code to use the single public frame type
+- [x] define the final public `UanBusFrame` shape with owned payload storage
+- [x] decide where payload capacity is fixed for the public type
+- [x] remove public dependence on a separate `FrameView` type for normal usage
+- [x] keep any remaining view-style helpers internal to framing/transport code
+- [x] update example code to use the single public frame type
 
 ### 2. Introduce Owned Receive For The Common Path
 
-- [ ] add `receive(Frame &frame)` as the normal receive API
-- [ ] make the receive contract fully output-oriented instead of using caller-managed payload scratch state
-- [ ] verify that receive still preserves zero-allocation behavior
-- [ ] confirm how oversized or truncated payload cases are surfaced through the owned-frame API
+- [x] add `receive(Frame &frame)` as the normal receive API
+- [x] make the receive contract fully output-oriented instead of using caller-managed payload scratch state
+- [x] verify that receive still preserves zero-allocation behavior
+- [x] confirm how oversized or truncated payload cases are surfaced through the owned-frame API
 
 ### 3. Keep Simple Send As The Default
 
-- [ ] preserve `send(destination, payload, payload_length)` as the primary send API
-- [ ] support advanced metadata-aware send via the same public frame type
+- [x] preserve `send(destination, payload, payload_length)` as the primary send API
+- [x] support advanced metadata-aware send via the same public frame type
 - [ ] review examples and docs so ordinary callers are not pushed toward frame construction first
-- [ ] verify that default control handling remains implicit on the simple send path
+- [x] verify that default control handling remains implicit on the simple send path
 
 ### 4. Keep Control Helpers Minimal
 

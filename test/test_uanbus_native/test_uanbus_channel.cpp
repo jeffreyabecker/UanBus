@@ -137,28 +137,25 @@ void test_partial_write_failure_returns_false_and_releases_driver(void) {
   TEST_ASSERT_EQUAL_INT(0, TestRuntime::pinHistory().back().value);
 }
 
-void test_send_accepts_public_frame_view(void) {
+void test_send_accepts_public_frame(void) {
   TwoNodeFixture fixture;
-  TestUanBusT::FrameView frame = {};
-  TestUanBusT::FrameView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
+  TestUanBusT::Frame frame = {};
+  TestUanBusT::Frame result = {};
   static const uint8_t payload[] = {'f', 'r', 'm'};
 
   frame.control = 0x0234U;
   frame.source = 99;
   frame.destination = 2;
   frame.length = sizeof(payload);
-  frame.payload = payload;
+  memcpy(frame.payload, payload, sizeof(payload));
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(frame));
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result));
   TEST_ASSERT_EQUAL_HEX16(TestUanBusT::makeControl(0x0234U), result.control);
   TEST_ASSERT_EQUAL_UINT(1, result.source);
   TEST_ASSERT_EQUAL_UINT(2, result.destination);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, result.payload, sizeof(payload));
 }
 
 void test_sender_does_not_receive_its_own_wire_bytes_while_transmitting(void) {
@@ -285,8 +282,7 @@ void test_next_valid_delimiter_recovers_after_offset_collision(void) {
   ThreeNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
-  TestUanBusT::FrameView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
+  TestUanBusT::Frame result = {};
   static const uint8_t recovery_payload[] = {'o', 'k'};
 
   first_frame.source = 1;
@@ -317,19 +313,16 @@ void test_next_valid_delimiter_recovers_after_offset_collision(void) {
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(3, recovery_payload, sizeof(recovery_payload)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(recovery_payload)), fixture.third.bus.available());
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(recovery_payload), fixture.third.bus.receive(result));
+  TEST_ASSERT_TRUE(fixture.third.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(sizeof(recovery_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(recovery_payload, output, sizeof(recovery_payload));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(recovery_payload, result.payload, sizeof(recovery_payload));
 }
 
 void test_overlapping_transmit_attempts_keep_only_first_pending_frame(void) {
   ThreeNodeFixture fixture;
   static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
   static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
-  TestUanBusT::FrameView result;
-  uint8_t output[TestUanBusT::MaxPayloadSize] = {};
+  TestUanBusT::Frame result = {};
   bool second_attempt_started = false;
   bool second_send_result = false;
 
@@ -349,11 +342,9 @@ void test_overlapping_transmit_attempts_keep_only_first_pending_frame(void) {
   TEST_ASSERT_TRUE(fixture.bus.transmissions()[1].time_us > fixture.bus.transmissions()[0].time_us);
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(first_payload)), fixture.third.bus.available());
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), fixture.third.bus.receive(result));
+  TEST_ASSERT_TRUE(fixture.third.bus.receive(result));
   TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), result.length);
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, result.payload, sizeof(first_payload));
 
   TEST_ASSERT_EQUAL_INT(0, fixture.third.bus.available());
 }
@@ -425,7 +416,7 @@ void run_uanbus_channel_tests() {
   RUN_TEST(test_backoff_growth_uses_expected_contention_windows);
   RUN_TEST(test_busy_receiver_during_backoff_prevents_immediate_transmit);
   RUN_TEST(test_partial_write_failure_returns_false_and_releases_driver);
-  RUN_TEST(test_send_accepts_public_frame_view);
+  RUN_TEST(test_send_accepts_public_frame);
   RUN_TEST(test_sender_does_not_receive_its_own_wire_bytes_while_transmitting);
   RUN_TEST(test_simultaneous_writes_corrupt_shared_bus_bytes);
   RUN_TEST(test_staggered_writes_preserve_clean_prefix_and_tail_around_overlap);

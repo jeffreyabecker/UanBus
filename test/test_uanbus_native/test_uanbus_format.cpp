@@ -36,14 +36,12 @@ void test_uint16_crc_serializes_little_endian_on_wire(void) {
 void test_crc16_round_trip_succeeds(void) {
   TwoNodeFixture fixture(0x21U, 0x22U);
   static const uint8_t payload[] = {'c', '1', '6', 'r'};
-  UanBusTestType::FrameView result;
-  uint8_t output[UanBusTestType::MaxPayloadSize] = {};
+  UanBusTestType::Frame result = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(0x22U, payload, sizeof(payload)));
-  result.payload = output;
-  result.length = sizeof(output);
-  TEST_ASSERT_EQUAL_UINT(sizeof(payload), fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result));
+  TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, result.payload, sizeof(payload));
 }
 
 void test_direct_frame_encoding_sets_protocol_version(void) {

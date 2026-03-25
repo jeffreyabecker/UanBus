@@ -21,7 +21,6 @@ class UanBusT
 {
 public:
     using Core = uanbus_detail::UanBusFraming<MTU>;
-    using FrameView = uanbus_detail::UanBusFrameView;
     using Frame = uanbus_detail::UanBusFrame<Core::MaxPayloadSize>;
 
     static constexpr uint32_t BaudRate = SerialBaudRate;
@@ -36,6 +35,16 @@ public:
     static constexpr uint16_t makeControl(uint16_t control_data = 0)
     {
         return Core::makeControl(control_data);
+    }
+
+    static constexpr uint16_t controlData(uint16_t control)
+    {
+        return Core::controlData(control);
+    }
+
+    static constexpr uint8_t protocolVersion(uint16_t control)
+    {
+        return Core::protocolVersion(control);
     }
 
     UanBusT(uint8_t node_id,
@@ -86,31 +95,10 @@ public:
         return static_cast<int>(frame.length);
     }
 
-    size_t receive(FrameView &frame)
+    bool receive(Frame &frame)
     {
         serviceTransport();
-        Frame received_frame;
-        if (!core_.popReceivedFrame(received_frame))
-        {
-            return 0;
-        }
-
-        const size_t payload_capacity = frame.length;
-        uint8_t *payload_buffer = const_cast<uint8_t *>(frame.payload);
-
-        frame.control = received_frame.control;
-        frame.source = received_frame.source;
-        frame.destination = received_frame.destination;
-        frame.length = received_frame.length;
-
-        const size_t bytes_to_copy =
-            payload_buffer != NULL && payload_capacity < received_frame.length ? payload_capacity : received_frame.length;
-        if (bytes_to_copy != 0)
-        {
-            memcpy(payload_buffer, received_frame.payload, bytes_to_copy);
-        }
-
-        return bytes_to_copy;
+        return core_.popReceivedFrame(frame);
     }
 
     bool send(uint8_t destination,
@@ -126,9 +114,15 @@ public:
         return sendFrame(destination, payload, payload_length, control);
     }
 
-    bool send(const FrameView &frame)
+    bool send(const Frame &frame)
     {
-        return sendFrame(frame);
+        Frame outbound_frame;
+        if (!core_.copyOutboundFrame(frame, outbound_frame))
+        {
+            return false;
+        }
+
+        return sendFrame(outbound_frame);
     }
 
 private:
@@ -149,17 +143,6 @@ private:
     {
         Frame outbound_frame;
         if (!core_.makeOutboundFrame(destination, payload, payload_length, control, outbound_frame))
-        {
-            return false;
-        }
-
-        return sendFrame(outbound_frame);
-    }
-
-    bool sendFrame(const FrameView &frame)
-    {
-        Frame outbound_frame;
-        if (!core_.copyOutboundFrame(frame, outbound_frame))
         {
             return false;
         }

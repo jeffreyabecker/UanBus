@@ -18,9 +18,9 @@ namespace uanbus_discovery
     template <typename TBus>
     struct DirectoryCommon
     {
-        using FrameView = typename TBus::FrameView;
+        using Frame = typename TBus::Frame;
         using Identifier = typename std::remove_cv<
-            typename std::remove_reference<decltype(std::declval<FrameView &>().source)>::type>::type;
+            typename std::remove_reference<decltype(std::declval<Frame &>().source)>::type>::type;
 
         struct Message
         {
@@ -85,7 +85,7 @@ namespace uanbus_discovery
     {
     public:
         using Common = DirectoryCommon<TBus>;
-        using FrameView = typename Common::FrameView;
+        using Frame = typename Common::Frame;
         using Identifier = typename Common::Identifier;
         using Message = typename Common::Message;
 
@@ -115,7 +115,7 @@ namespace uanbus_discovery
         }
 
         bool handleFrame(TBus &bus,
-                         const FrameView &frame,
+                         const Frame &frame,
                          uint32_t now_ms,
                          bool auto_respond = true)
         {
@@ -224,7 +224,7 @@ namespace uanbus_discovery
     {
     public:
         using Common = DirectoryCommon<TBus>;
-        using FrameView = typename Common::FrameView;
+        using Frame = typename Common::Frame;
         using Identifier = typename Common::Identifier;
         using Message = typename Common::Message;
 
@@ -243,7 +243,7 @@ namespace uanbus_discovery
         };
 
         bool handleFrame(TBus &bus,
-                         const FrameView &frame,
+                         const Frame &frame,
                          uint32_t,
                          bool auto_respond = true)
         {

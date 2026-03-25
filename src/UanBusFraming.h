@@ -261,6 +261,8 @@ namespace uanbus_detail
                 return false;
             }
 
+            const uint16_t control = makeControl(frame.control);
+
             encoded_size = 0;
             if (!appendFrameByte(encoded_frame, encoded_size, FrameDelimiter))
             {
@@ -268,7 +270,7 @@ namespace uanbus_detail
             }
 
             uint64_t crc = initialCrcValue();
-            if (!appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.control) ||
+            if (!appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, control) ||
                 !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.source) ||
                 !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.destination) ||
                 !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, static_cast<uint16_t>(frame.length)))

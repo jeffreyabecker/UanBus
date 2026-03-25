@@ -46,10 +46,33 @@ void test_crc16_round_trip_succeeds(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, output, sizeof(payload));
 }
 
+void test_direct_frame_encoding_sets_protocol_version(void) {
+  TestUanBusT::Core framing(0x12U);
+  TestUanBusT::Frame frame = {};
+  uint8_t encoded[TestUanBusT::Core::MaxEncodedFrameSize] = {};
+  size_t encoded_size = 0;
+  static const uint8_t payload[] = {'v', 'e', 'r'};
+
+  frame.control = 0x002AU;
+  frame.source = 0x12U;
+  frame.destination = 0x34U;
+  frame.length = sizeof(payload);
+  memcpy(frame.payload, payload, sizeof(payload));
+
+  TEST_ASSERT_TRUE(framing.encodeFrame(frame, encoded, encoded_size));
+
+  const std::vector<uint8_t> raw =
+      decodeWireFrame(std::vector<uint8_t>(encoded, encoded + encoded_size));
+  const uint16_t encoded_control = readLittleEndianValue<uint16_t>(raw.data());
+
+  TEST_ASSERT_EQUAL_HEX16(TestUanBusT::makeControl(0x002AU), encoded_control);
+}
+
 }  // namespace
 
 void run_uanbus_format_tests() {
   RUN_TEST(test_uint8_identifier_serializes_on_wire);
   RUN_TEST(test_uint16_crc_serializes_little_endian_on_wire);
   RUN_TEST(test_crc16_round_trip_succeeds);
+  RUN_TEST(test_direct_frame_encoding_sets_protocol_version);
 }

@@ -66,60 +66,25 @@ namespace uanbus_detail
     };
 
     template <typename T, typename = void>
-    struct HasDigitalRead : std::false_type
+    struct HasSetTxState : std::false_type
     {
     };
 
     template <typename T>
-    struct HasDigitalRead<T,
-                          std::void_t<decltype(std::declval<T &>().digitalRead(int{}))>>
+    struct HasSetTxState<T,
+                         std::void_t<decltype(std::declval<T &>().setTxState(bool{}))>>
         : std::true_type
     {
     };
 
     template <typename T, typename = void>
-    struct HasDigitalWritePinValue : std::false_type
+    struct HasSetRxState : std::false_type
     {
     };
 
     template <typename T>
-    struct HasDigitalWritePinValue<
-        T,
-        std::void_t<decltype(std::declval<T &>().digitalWrite(int{}, int{}))>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasDigitalWriteValue : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasDigitalWriteValue<T,
-                                std::void_t<decltype(std::declval<T &>().digitalWrite(int{}))>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasHigh : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasHigh<T, std::void_t<decltype(std::declval<const T &>().high())>>
-        : std::true_type
-    {
-    };
-
-    template <typename T, typename = void>
-    struct HasLow : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct HasLow<T, std::void_t<decltype(std::declval<const T &>().low())>>
+    struct HasSetRxState<T,
+                         std::void_t<decltype(std::declval<T &>().setRxState(bool{}))>>
         : std::true_type
     {
     };
@@ -218,12 +183,8 @@ namespace uanbus_detail
                   !std::is_same<TGPIO, void>::value &&
                   std::is_copy_constructible<TGPIO>::value &&
                   std::is_copy_assignable<TGPIO>::value &&
-                  std::is_default_constructible<TGPIO>::value &&
-                  HasDigitalRead<TGPIO>::value &&
-                  (HasDigitalWritePinValue<TGPIO>::value ||
-                   HasDigitalWriteValue<TGPIO>::value) &&
-                  HasHigh<TGPIO>::value &&
-                  HasLow<TGPIO>::value &&
+                  HasSetTxState<TGPIO>::value &&
+                  HasSetRxState<TGPIO>::value &&
                   HasMicros<TGPIO>::value &&
                   HasDelayMicroseconds<TGPIO>::value &&
                   HasRandomSeed<TGPIO>::value &&

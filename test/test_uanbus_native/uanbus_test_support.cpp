@@ -34,7 +34,8 @@ uint16_t computeCrc16(const uint8_t* data, size_t length) {
 
 uint32_t TestRuntime::now_us_ = 0;
 unsigned long TestRuntime::last_seed_ = 0;
-std::map<int, int> TestRuntime::pin_levels_;
+std::map<int, bool> TestRuntime::tx_levels_;
+std::map<int, bool> TestRuntime::rx_levels_;
 std::vector<PinWriteEvent> TestRuntime::pin_history_;
 std::vector<RandomCallEvent> TestRuntime::random_history_;
 std::deque<long> TestRuntime::random_values_;
@@ -43,7 +44,8 @@ std::vector<TestRuntime::ScheduledAction> TestRuntime::scheduled_actions_;
 void TestRuntime::reset() {
   now_us_ = 0;
   last_seed_ = 0;
-  pin_levels_.clear();
+  tx_levels_.clear();
+  rx_levels_.clear();
   pin_history_.clear();
   random_history_.clear();
   random_values_.clear();
@@ -61,6 +63,31 @@ uint32_t TestRuntime::nowAndAdvance() {
 void TestRuntime::advance(uint32_t duration_us) {
   now_us_ += duration_us;
   runScheduled();
+}
+
+void TestRuntime::setTxState(int control_id, bool enabled) {
+  tx_levels_[control_id] = enabled;
+  pin_history_.push_back(PinWriteEvent{now_us_, control_id, enabled ? 1 : 0});
+}
+
+void TestRuntime::setRxState(int control_id, bool enabled) {
+  rx_levels_[control_id] = enabled;
+}
+
+bool TestRuntime::txState(int control_id) {
+  std::map<int, bool>::const_iterator iterator = tx_levels_.find(control_id);
+  if (iterator == tx_levels_.end()) {
+    return false;
+  }
+  return iterator->second;
+}
+
+bool TestRuntime::rxState(int control_id) {
+  std::map<int, bool>::const_iterator iterator = rx_levels_.find(control_id);
+  if (iterator == rx_levels_.end()) {
+    return true;
+  }
+  return iterator->second;
 }
 
 void TestRuntime::queueRandom(long value) { random_values_.push_back(value); }
@@ -93,16 +120,13 @@ void TestRuntime::recordSeed(unsigned long seed) { last_seed_ = seed; }
 unsigned long TestRuntime::lastSeed() { return last_seed_; }
 
 void TestRuntime::writePin(int pin, int value) {
-  pin_levels_[pin] = value;
-  pin_history_.push_back(PinWriteEvent{now_us_, pin, value});
+  const bool enabled = value != 0;
+  setTxState(pin, enabled);
+  setRxState(pin, !enabled);
 }
 
 int TestRuntime::readPin(int pin) {
-  std::map<int, int>::const_iterator iterator = pin_levels_.find(pin);
-  if (iterator == pin_levels_.end()) {
-    return 0;
-  }
-  return iterator->second;
+  return txState(pin) ? 1 : 0;
 }
 
 const std::vector<PinWriteEvent>& TestRuntime::pinHistory() { return pin_history_; }
@@ -221,7 +245,9 @@ void SimulatedBus::expireActiveTransmissions() {
 
 void SimulatedBus::injectToListeners(const std::vector<uint8_t>& bytes) {
   for (size_t index = 0; index < endpoints_.size(); ++index) {
-    endpoints_[index]->inject(bytes);
+    if (TestRuntime::rxState(endpoints_[index]->driverEnablePin())) {
+      endpoints_[index]->inject(bytes);
+    }
   }
 }
 
@@ -277,7 +303,7 @@ size_t SimulatedBus::transmit(size_t sender_index,
                               int driver_enable_pin,
                               const uint8_t* buffer,
                               size_t size) {
-  if (TestRuntime::readPin(driver_enable_pin) != 1) {
+  if (!TestRuntime::txState(driver_enable_pin)) {
     return 0;
   }
 
@@ -352,7 +378,9 @@ size_t SimulatedBus::transmit(size_t sender_index,
 void SimulatedBus::injectExternal(const std::vector<uint8_t>& bytes) {
   transmissions_.push_back(BusTransmission{static_cast<size_t>(-1), TestRuntime::now(), bytes, false});
   for (size_t index = 0; index < endpoints_.size(); ++index) {
-    endpoints_[index]->inject(bytes);
+    if (TestRuntime::rxState(endpoints_[index]->driverEnablePin())) {
+      endpoints_[index]->inject(bytes);
+    }
   }
 }
 

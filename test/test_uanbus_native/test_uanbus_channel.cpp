@@ -236,22 +236,14 @@ void test_transmit_paths_do_not_progress_when_lock_is_not_acquired(void) {
   TEST_ASSERT_EQUAL_UINT(0, fixture.bus.transmissions().size());
 }
 
-void test_sender_serial_receives_its_own_wire_bytes(void) {
+void test_sender_does_not_receive_its_own_wire_bytes_while_transmitting(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'e', 'c', 'h', 'o'};
-  TestFrameSpec expected_frame;
-
-  expected_frame.source = 1;
-  expected_frame.destination = 2;
-  expected_frame.payload.assign(payload, payload + sizeof(payload));
-  expected_frame.declared_length = static_cast<uint16_t>(expected_frame.payload.size());
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
 
   const std::vector<uint8_t> sender_wire = readAllSerialBytes(fixture.first.serial);
-  const std::vector<uint8_t> expected_wire = buildEncodedFrame(expected_frame);
-  TEST_ASSERT_EQUAL_UINT(expected_wire.size(), sender_wire.size());
-  TEST_ASSERT_TRUE(bytesEqual(expected_wire.data(), sender_wire.data(), sender_wire.size()));
+  TEST_ASSERT_TRUE(sender_wire.empty());
   TEST_ASSERT_EQUAL_INT(0, fixture.first.bus.available());
 }
 
@@ -327,8 +319,8 @@ void test_colliding_sender_view_is_rewritten_to_match_bus_overlap(void) {
 
   const std::vector<uint8_t> sender_view = readAllSerialBytes(fixture.first.serial);
   const std::vector<uint8_t> observer_view = readAllSerialBytes(fixture.third.serial);
-  TEST_ASSERT_EQUAL_UINT(observer_view.size(), sender_view.size());
-  TEST_ASSERT_TRUE(bytesEqual(observer_view.data(), sender_view.data(), observer_view.size()));
+  TEST_ASSERT_TRUE(sender_view.empty());
+  TEST_ASSERT_FALSE(observer_view.empty());
 }
 
 void test_collided_valid_frames_do_not_decode_into_a_packet(void) {
@@ -511,7 +503,7 @@ void run_uanbus_channel_tests() {
   RUN_TEST(test_send_accepts_public_packet_view);
   RUN_TEST(test_custom_lock_provider_acquires_guard_for_transmit_paths);
   RUN_TEST(test_transmit_paths_do_not_progress_when_lock_is_not_acquired);
-  RUN_TEST(test_sender_serial_receives_its_own_wire_bytes);
+  RUN_TEST(test_sender_does_not_receive_its_own_wire_bytes_while_transmitting);
   RUN_TEST(test_simultaneous_writes_corrupt_shared_bus_bytes);
   RUN_TEST(test_staggered_writes_preserve_clean_prefix_and_tail_around_overlap);
   RUN_TEST(test_colliding_sender_view_is_rewritten_to_match_bus_overlap);

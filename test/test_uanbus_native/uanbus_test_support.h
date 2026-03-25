@@ -30,6 +30,10 @@ class TestRuntime {
   static uint32_t now();
   static uint32_t nowAndAdvance();
   static void advance(uint32_t duration_us);
+  static void setTxState(int control_id, bool enabled);
+  static void setRxState(int control_id, bool enabled);
+  static bool txState(int control_id);
+  static bool rxState(int control_id);
   static void queueRandom(long value);
   static long consumeRandom(long upper_bound);
   static void recordSeed(unsigned long seed);
@@ -50,7 +54,8 @@ class TestRuntime {
 
   static uint32_t now_us_;
   static unsigned long last_seed_;
-  static std::map<int, int> pin_levels_;
+  static std::map<int, bool> tx_levels_;
+  static std::map<int, bool> rx_levels_;
   static std::vector<PinWriteEvent> pin_history_;
   static std::vector<RandomCallEvent> random_history_;
   static std::deque<long> random_values_;
@@ -59,13 +64,11 @@ class TestRuntime {
 
 class TestGpio {
  public:
-  int digitalRead(int pin) { return TestRuntime::readPin(pin); }
+  explicit TestGpio(int control_id = -1) : control_id_(control_id) {}
 
-  void digitalWrite(int pin, int value) { TestRuntime::writePin(pin, value); }
+  void setTxState(bool enabled) { TestRuntime::setTxState(control_id_, enabled); }
 
-  int high() const { return 1; }
-
-  int low() const { return 0; }
+  void setRxState(bool enabled) { TestRuntime::setRxState(control_id_, enabled); }
 
   uint32_t micros() const { return TestRuntime::nowAndAdvance(); }
 
@@ -74,6 +77,9 @@ class TestGpio {
   void randomSeed(unsigned long seed) const { TestRuntime::recordSeed(seed); }
 
   long random(long upper_bound) const { return TestRuntime::consumeRandom(upper_bound); }
+
+ private:
+  int control_id_;
 };
 
 class TestFaultInjector {
@@ -200,7 +206,7 @@ struct TestNode {
 
   TestNode(SimulatedBus& shared_bus, uint8_t node_id, int driver_enable_pin)
       : serial(shared_bus, driver_enable_pin),
-        bus(node_id, serial, driver_enable_pin) {}
+        bus(node_id, serial, driver_enable_pin, TestGpio(driver_enable_pin)) {}
 };
 
 class TwoNodeFixture {
@@ -290,7 +296,7 @@ struct TestNodeT {
 
   TestNodeT(SimulatedBus& shared_bus, TIdentifier node_id, int driver_enable_pin)
       : serial(shared_bus, driver_enable_pin),
-        bus(node_id, serial, driver_enable_pin) {}
+        bus(node_id, serial, driver_enable_pin, TestGpio(driver_enable_pin)) {}
 };
 
 template <typename TIdentifier,

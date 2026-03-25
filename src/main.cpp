@@ -14,18 +14,24 @@ namespace
   constexpr int kLedPin = LED_BUILTIN;
   constexpr int kRs485RxPin = 16;
   constexpr int kRs485TxPin = 17;
+  constexpr int kRs485ReceiverEnablePin = 5;
   constexpr int kRs485DriverEnablePin = 4;
   constexpr uint8_t kNodeId = 1;
 
   HardwareSerial BusSerial(2);
-  UanBus Network(kNodeId, BusSerial, kRs485DriverEnablePin);
+  UanBus Network(kNodeId,
+                 BusSerial,
+                 kRs485ReceiverEnablePin,
+                 kRs485DriverEnablePin);
   uanbus_discovery::Directory<UanBus, 0> Discovery;
 }
 
 void setup()
 {
   pinMode(kLedPin, OUTPUT);
+  pinMode(kRs485ReceiverEnablePin, OUTPUT);
   pinMode(kRs485DriverEnablePin, OUTPUT);
+  digitalWrite(kRs485ReceiverEnablePin, LOW);
   digitalWrite(kRs485DriverEnablePin, LOW);
   Serial.begin(115200);
   BusSerial.begin(UanBus::BaudRate, SERIAL_8N1, kRs485RxPin, kRs485TxPin);

@@ -63,22 +63,22 @@ public:
 
     UanBusT(TIdentifier node_id,
             TSerial &serial,
-            int driver_enable_pin)
+            int driver_enable_pin,
+            const TGPIO &gpio_adapter)
         : serial_(serial),
-          gpio_(),
+          gpio_(gpio_adapter),
           driver_enable_pin_(driver_enable_pin),
           node_id_(node_id),
-                    rx_frame_(),
-                    has_pending_packet_(false),
+          rx_frame_(),
+          has_pending_packet_(false),
           receiving_(false),
           escaping_(false),
           expected_length_(0),
-          last_rx_byte_us_(0)
+          last_rx_byte_us_(0),
+          tx_enabled_(false),
+          rx_enabled_(false)
     {
-        const uint32_t seed_time_us = gpio_.micros();
-        setDriverEnabled(false);
-        gpio_.randomSeed(static_cast<unsigned long>(seed_time_us) ^
-                         static_cast<unsigned long>(node_id_));
+        initializeGpioAndRandomSeed(node_id_);
     }
 
     void setNodeId(TIdentifier node_id) { node_id_ = node_id; }
@@ -630,7 +630,8 @@ private:
 
     bool emitEncodedFrameLocked(const uint8_t *wire_frame, size_t encoded_length)
     {
-        setDriverEnabled(true);
+        setRxEnabled(false);
+        setTxEnabled(true);
         gpio_.delayMicroseconds(TurnaroundTimeUs);
         const size_t bytes_written = serial_.write(wire_frame, encoded_length);
         flushSerial(serial_, 0);
@@ -644,7 +645,8 @@ private:
                 frameWireTimeUs(encoded_length) + TurnaroundTimeUs;
             gpio_.delayMicroseconds(wire_time_us);
         }
-        setDriverEnabled(false);
+        setTxEnabled(false);
+        setRxEnabled(true);
 
         return bytes_written == encoded_length;
     }
@@ -850,30 +852,33 @@ private:
         return finalizeCrcValue(crc);
     }
 
-    int readPin(int pin) { return gpio_.digitalRead(pin); }
-
-    template <typename TGpioImpl>
-    static auto writePin(TGpioImpl &gpio, int pin, int level, int)
-        -> decltype(gpio.digitalWrite(pin, level), void())
+    void initializeGpioAndRandomSeed(TIdentifier node_id)
     {
-        gpio.digitalWrite(pin, level);
+        const uint32_t seed_time_us = gpio_.micros();
+        setTxEnabled(false);
+        setRxEnabled(true);
+        gpio_.randomSeed(static_cast<unsigned long>(seed_time_us) ^
+                         static_cast<unsigned long>(node_id));
     }
 
-    template <typename TGpioImpl>
-    static auto writePin(TGpioImpl &gpio, int, int level, long)
-        -> decltype(gpio.digitalWrite(level), void())
+    void setTxEnabled(bool enabled)
     {
-        gpio.digitalWrite(level);
-    }
-
-    void setDriverEnabled(bool enabled)
-    {
-        const int target_level = enabled ? gpio_.high() : gpio_.low();
-        if (readPin(driver_enable_pin_) == target_level)
+        if (tx_enabled_ == enabled)
         {
             return;
         }
-        writePin(gpio_, driver_enable_pin_, target_level, 0);
+        gpio_.setTxState(enabled);
+        tx_enabled_ = enabled;
+    }
+
+    void setRxEnabled(bool enabled)
+    {
+        if (rx_enabled_ == enabled)
+        {
+            return;
+        }
+        gpio_.setRxState(enabled);
+        rx_enabled_ = enabled;
     }
 
     template <typename TSerialImpl>
@@ -896,4 +901,6 @@ private:
     bool escaping_;
     size_t expected_length_;
     uint32_t last_rx_byte_us_;
+    bool tx_enabled_;
+    bool rx_enabled_;
 };

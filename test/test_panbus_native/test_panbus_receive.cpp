@@ -192,6 +192,32 @@ void test_multiple_frames_in_one_serial_drain_are_received_one_by_one(void) {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(second_frame.payload.data(), output, second_frame.payload.size());
 }
 
+void test_receive_queue_saturation_drops_frames_beyond_capacity(void) {
+  TwoNodeFixture fixture;
+  static const uint8_t first_payload[] = {'1'};
+  static const uint8_t second_payload[] = {'2'};
+  static const uint8_t third_payload[] = {'3'};
+  TestPanBusT::PacketView result;
+  uint8_t output[TestPanBusT::MaxPayloadSize] = {};
+
+  TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
+  TEST_ASSERT_TRUE(fixture.first.bus.send(2, second_payload, sizeof(second_payload)));
+  TEST_ASSERT_TRUE(fixture.first.bus.send(2, third_payload, sizeof(third_payload)));
+
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(first_payload)), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(sizeof(first_payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(first_payload, output, sizeof(first_payload));
+
+  memset(output, 0, sizeof(output));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(sizeof(second_payload)), fixture.second.bus.available());
+  TEST_ASSERT_TRUE(fixture.second.bus.receive(result, output));
+  TEST_ASSERT_EQUAL_UINT(sizeof(second_payload), result.length);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(second_payload, output, sizeof(second_payload));
+
+  TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
+}
+
 void test_external_byte_ingest_accepts_one_byte_at_a_time(void) {
   TwoNodeFixture fixture;
   TestFrameSpec frame;
@@ -429,6 +455,7 @@ void run_panbus_receive_tests() {
   RUN_TEST(test_receive_recovers_after_timeout_from_truncated_frame);
   RUN_TEST(test_poll_only_receive_progression_handles_bytewise_arrival);
   RUN_TEST(test_multiple_frames_in_one_serial_drain_are_received_one_by_one);
+  RUN_TEST(test_receive_queue_saturation_drops_frames_beyond_capacity);
   RUN_TEST(test_external_byte_ingest_accepts_one_byte_at_a_time);
   RUN_TEST(test_isr_byte_ingest_accepts_one_byte_at_a_time);
   RUN_TEST(test_isr_receive_recovers_after_timeout_from_truncated_frame);

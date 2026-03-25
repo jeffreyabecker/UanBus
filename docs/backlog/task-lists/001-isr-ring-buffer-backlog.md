@@ -8,7 +8,7 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 - [x] Add a fixed-capacity internal ring buffer with explicit overflow behavior and no dynamic allocation
 - [x] Define full, empty, push, pop, wraparound, and reset semantics for the ring buffer API
 - [x] Decide which ring-buffer state must be atomic or guarded when shared across ISR and foreground code: only the RX queue state shared between ISR and foreground needs guarding; if a platform uses DMA for TX, DMA synchronization remains the platform adapter's responsibility
-- [ ] Defer expanded ring-buffer wraparound, overflow, underflow, and concurrent-ownership coverage to the Native Test Environment phase so those tests can grow with the RX/TX queue refactors
+- [x] Defer expanded ring-buffer wraparound, overflow, underflow, and concurrent-ownership coverage to the Native Test Environment phase so those tests can grow with the RX/TX queue refactors
 
 ## Receive Queue Refactor
 
@@ -16,8 +16,8 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 - [x] Move raw byte staging behind the internal RX ring buffer instead of reading directly from `serial_.readBytes()`
 - [x] Keep frame assembly state machine logic independent from how bytes arrive
 - [x] Define whether completed packets remain double-buffered or move onto a packet-level receive queue: use a packet-level receive queue internally while preserving the current foreground API
-- [ ] Preserve current semantics for self-echo rejection, destination filtering, truncation reporting, and timeout recovery
-- [ ] Add tests that verify foreground parsing still behaves correctly when bytes are drained from an intermediate queue instead of directly from serial
+- [x] Preserve current semantics for self-echo rejection, destination filtering, truncation reporting, and timeout recovery
+- [x] Add tests that verify foreground parsing still behaves correctly when bytes are drained from an intermediate queue instead of directly from serial
 
 ## Transmit Queue Refactor
 
@@ -25,8 +25,8 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 - [x] Add an internal TX ring buffer for queued outbound work with explicit capacity limits
 - [x] Define how queued-send full behavior is handled: make TX queue-full behavior template/strategy based, with fail-immediately as the default policy and alternate policies such as drop-oldest available per instantiation
 - [x] Split frame construction from actual wire transmission so queued work can be emitted later by foreground code
-- [ ] Preserve current carrier-sense, idle-window, backoff, and retry behavior when transmit requests are queued
-- [ ] Add tests for queued send ordering, queue saturation, partial write handling, and retry behavior across queued frames
+- [x] Preserve current carrier-sense, idle-window, backoff, and retry behavior when transmit requests are queued
+- [x] Add tests for queued send ordering, queue saturation, partial write handling, and retry behavior across queued frames
 
 ## ISR Receive Path
 
@@ -61,10 +61,10 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 
 - [x] Extend the native test harness to inject bytes through an ISR-like entry point one byte at a time
 - [x] Add deterministic tests for receive timeout when byte capture happens asynchronously but timeout expiry is handled in foreground code
-- [ ] Expand ring-buffer tests to cover wraparound, overflow, underflow, and concurrent ownership assumptions alongside the later RX/TX queue work
-- [ ] Add tests for ring-buffer overflow on RX and TX paths
-- [ ] Add tests for queued TX plus echo-capable local feedback while another frame is still pending
-- [ ] Add tests for queue behavior during collisions, malformed frames, and self-echo traffic
+- [x] Expand ring-buffer tests to cover wraparound, overflow, underflow, and concurrent ownership assumptions alongside the later RX/TX queue work
+- [x] Add tests for ring-buffer overflow on RX and TX paths
+- [x] Add tests for queued TX plus echo-capable local feedback while another frame is still pending
+- [x] Add tests for queue behavior during collisions, malformed frames, and self-echo traffic
 
 ## Implementation Order
 
@@ -73,4 +73,4 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 - [x] Add TX queueing third
 - [x] Introduce the ISR byte-ingest API fourth
 - [x] Add synchronization and timeout refactors fifth
-- [ ] Expand simulator and unit coverage last to lock in the concurrency semantics
+- [x] Expand simulator and unit coverage last to lock in the concurrency semantics

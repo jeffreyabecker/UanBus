@@ -60,11 +60,11 @@ void loop()
     Serial.println(sent ? "RS485 broadcast sent" : "RS485 broadcast deferred");
   }
 
-  PanBus::ReadResult packet;
+  PanBus::PacketView packet;
   uint8_t payload[PanBus::MaxPayloadSize];
   if (Network.receive(packet, payload))
   {
-    if (Discovery.handlePacket(Network, packet, payload, static_cast<uint32_t>(now_ms)))
+    if (Discovery.handlePacket(Network, packet, static_cast<uint32_t>(now_ms)))
     {
       Serial.print("Discovery update from ");
       Serial.println(packet.source);
@@ -76,7 +76,7 @@ void loop()
     Serial.print(" len=");
     Serial.print(packet.length);
     Serial.print(" data=");
-    Serial.write(payload, packet.bytes_read);
+    Serial.write(packet.payload, packet.length);
     Serial.println();
   }
 }

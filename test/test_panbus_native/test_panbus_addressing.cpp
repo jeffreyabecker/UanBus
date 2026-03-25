@@ -15,7 +15,7 @@ void test_wrong_destination_is_ignored(void) {
 void test_broadcast_delivery_reaches_other_nodes(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'b', 'u', 's'};
-  TestPanBusT::ReadResult result;
+  TestPanBusT::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(TestPanBusT::BroadcastId, payload, sizeof(payload)));
@@ -42,7 +42,7 @@ void test_pending_packet_blocks_next_valid_packet(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'1', 's', 't'};
   static const uint8_t second_payload[] = {'2', 'n', 'd'};
-  TestPanBusT::ReadResult result;
+  TestPanBusT::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));
@@ -58,7 +58,7 @@ void test_queue_clears_after_receive(void) {
   TwoNodeFixture fixture;
   static const uint8_t first_payload[] = {'a'};
   static const uint8_t second_payload[] = {'b', 'b'};
-  TestPanBusT::ReadResult result;
+  TestPanBusT::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, first_payload, sizeof(first_payload)));

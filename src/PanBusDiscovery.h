@@ -19,9 +19,9 @@ namespace panbus_discovery
     class Directory
     {
     public:
-        typedef typename TBus::ReadResult ReadResult;
+        typedef typename TBus::PacketView PacketView;
         typedef typename std::remove_cv<
-            typename std::remove_reference<decltype(std::declval<ReadResult &>().source)>::type>::type
+            typename std::remove_reference<decltype(std::declval<PacketView &>().source)>::type>::type
             Identifier;
 
         struct DeviceInfo
@@ -90,23 +90,22 @@ namespace panbus_discovery
         }
 
         bool handlePacket(TBus &bus,
-                          const ReadResult &result,
-                          const uint8_t *payload,
+                          const PacketView &packet,
                           uint32_t now_ms,
                           bool auto_respond = true)
         {
             Message message;
-            if (!decode(payload, result.length, message))
+            if (!decode(packet.payload, packet.length, message))
             {
                 return false;
             }
 
-            upsert(result.source, now_ms, message.type);
+            upsert(packet.source, now_ms, message.type);
 
             if (auto_respond && message.type == EnumerationRequest &&
-                result.destination == TBus::BroadcastId)
+                packet.destination == TBus::BroadcastId)
             {
-                sendEnumerationResponse(bus, result.source);
+                sendEnumerationResponse(bus, packet.source);
             }
 
             return true;

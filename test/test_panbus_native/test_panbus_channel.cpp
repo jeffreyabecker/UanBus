@@ -193,7 +193,7 @@ void test_partial_write_failure_returns_false_and_releases_driver(void) {
 void test_queue_send_flushes_one_encoded_frame(void) {
   TwoNodeFixture fixture;
   static const uint8_t payload[] = {'q', 'u', 'e', 'u', 'e'};
-  TestPanBusT::ReadResult result;
+  TestPanBusT::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, payload, sizeof(payload)));
@@ -209,7 +209,7 @@ void test_queue_send_flushes_one_encoded_frame(void) {
 void test_queue_send_accepts_public_packet_type(void) {
   TwoNodeFixture fixture;
   TestPanBusT::PacketView packet = {};
-  TestPanBusT::ReadResult result;
+  TestPanBusT::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
   static const uint8_t payload[] = {'p', 'k', 't'};
 
@@ -245,7 +245,7 @@ void test_queue_send_can_use_drop_oldest_full_policy(void) {
   static const uint8_t first_payload[] = {'o', 'l', 'd'};
   static const uint8_t second_payload[] = {'m', 'i', 'd'};
   static const uint8_t third_payload[] = {'n', 'e', 'w'};
-  PanBusTestType<uint8_t, uint16_t, panbus_detail::DropOldestTxQueueFullPolicy>::ReadResult result;
+  PanBusTestType<uint8_t, uint16_t, panbus_detail::DropOldestTxQueueFullPolicy>::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   TEST_ASSERT_TRUE(fixture.first.bus.queueSend(2, first_payload, sizeof(first_payload)));
@@ -270,7 +270,7 @@ void test_custom_lock_provider_acquires_guard_for_transmit_paths(void) {
   PanBusTestType<uint8_t,
                  uint16_t,
                  panbus_detail::FailTxQueueFullPolicy,
-                 CountingLock>::ReadResult result;
+                 CountingLock>::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
 
   CountingLockGuard::reset();
@@ -434,7 +434,7 @@ void test_next_valid_delimiter_recovers_after_offset_collision(void) {
   ThreeNodeFixture fixture;
   TestFrameSpec first_frame;
   TestFrameSpec second_frame;
-  TestPanBusT::ReadResult result;
+  TestPanBusT::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
   static const uint8_t recovery_payload[] = {'o', 'k'};
 
@@ -475,7 +475,7 @@ void test_overlapping_transmit_attempts_defer_and_deliver_one_frame_at_a_time(vo
   ThreeNodeFixture fixture;
   static const uint8_t first_payload[] = {'f', 'i', 'r', 's', 't'};
   static const uint8_t second_payload[] = {'s', 'e', 'c', 'o', 'n', 'd'};
-  TestPanBusT::ReadResult result;
+  TestPanBusT::PacketView result;
   uint8_t output[TestPanBusT::MaxPayloadSize] = {};
   bool second_attempt_started = false;
   bool second_send_result = false;

@@ -39,16 +39,6 @@ public:
     typedef TLock Lock;
     typedef typename panbus_detail::LockResultType<Lock>::type LockGuard;
 
-    struct ReadResult
-    {
-        TIdentifier source;
-        TIdentifier destination;
-        uint8_t flags;
-        size_t length;
-        size_t bytes_read;
-        bool truncated;
-    };
-
     struct PacketView
     {
         TIdentifier source;
@@ -69,16 +59,10 @@ public:
         uint8_t payload[MaxPayloadSize];
     };
 
-    struct StagedFrame
+    struct RawReceiveFrame
     {
         size_t length;
         uint8_t raw_frame[MTU];
-    };
-
-    struct StagedTransmit
-    {
-        size_t encoded_length;
-        uint8_t wire_frame[1 + (MTU * 2U)];
     };
 
     PanBusT(TIdentifier node_id,
@@ -155,7 +139,7 @@ public:
         return static_cast<int>(packet.length);
     }
 
-    bool receive(ReadResult &result, uint8_t *payload_buffer, size_t payload_capacity)
+    bool receive(PacketView &packet, uint8_t *payload_buffer, size_t payload_capacity)
     {
         LockGuard lock = lock_.lock();
         if (!lock.acquired())
@@ -164,31 +148,32 @@ public:
         }
 
         pollLocked();
-        Packet packet;
-        if (!tryPopReceivedPacketLocked(packet))
+        Packet packet_data;
+        if (!tryPopReceivedPacketLocked(packet_data))
         {
             return false;
         }
 
-        result.source = packet.source;
-        result.destination = packet.destination;
-        result.flags = packet.flags;
-        result.length = packet.length;
-        result.bytes_read = packet.length < payload_capacity ? packet.length : payload_capacity;
-        result.truncated = result.bytes_read != packet.length;
+        packet.source = packet_data.source;
+        packet.destination = packet_data.destination;
+        packet.flags = packet_data.flags;
+        packet.length = packet_data.length;
+        packet.payload = payload_buffer;
 
-        if (payload_buffer != NULL && result.bytes_read != 0)
+        const size_t bytes_to_copy =
+            payload_buffer != NULL && payload_capacity < packet_data.length ? payload_capacity : packet_data.length;
+        if (bytes_to_copy != 0)
         {
-            memcpy(payload_buffer, packet.payload, result.bytes_read);
+            memcpy(payload_buffer, packet_data.payload, bytes_to_copy);
         }
 
         return true;
     }
 
     template <size_t PayloadCapacity>
-    bool receive(ReadResult &result, uint8_t (&payload_buffer)[PayloadCapacity])
+    bool receive(PacketView &packet, uint8_t (&payload_buffer)[PayloadCapacity])
     {
-        return receive(result, payload_buffer, PayloadCapacity);
+        return receive(packet, payload_buffer, PayloadCapacity);
     }
 
     bool queueSend(TIdentifier destination,
@@ -377,16 +362,17 @@ private:
 
     bool transmitPacketLocked(const Packet &packet)
     {
-        StagedTransmit frame;
-        if (!stageTransmit(packet, frame))
+        size_t encoded_length = 0;
+        uint8_t wire_frame[MaxEncodedFrameSize];
+        if (!encodeTransmitPacket(packet, wire_frame, encoded_length))
         {
             return false;
         }
 
-        return transmitStagedFrameLocked(frame);
+        return transmitEncodedFrameLocked(wire_frame, encoded_length);
     }
 
-    bool transmitStagedFrameLocked(const StagedTransmit &frame)
+    bool transmitEncodedFrameLocked(const uint8_t *wire_frame, size_t encoded_length)
     {
         for (uint8_t attempt = 0; attempt <= MaxRetries; ++attempt)
         {
@@ -401,7 +387,7 @@ private:
                 continue;
             }
 
-            return emitStagedTransmitLocked(frame);
+            return emitEncodedFrameLocked(wire_frame, encoded_length);
         }
 
         return false;
@@ -434,6 +420,7 @@ private:
     static constexpr uint8_t MaxRetries = 4U;
     static constexpr size_t MaxReceiveQueueDepth = ReceiveQueueDepth;
     static constexpr size_t MaxTransmitQueueDepth = TransmitQueueDepth;
+    static constexpr size_t MaxEncodedFrameSize = 1 + (MTU * 2U);
     static constexpr size_t HeaderSize =
         1 + 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
     static constexpr size_t FrameOverhead = HeaderSize + sizeof(TCrc);
@@ -530,7 +517,7 @@ private:
 
         if (expected_length_ != 0 && raw_length_ == expected_length_)
         {
-            const bool queued = stageReceivedFrameLocked();
+            const bool queued = queueReceivedFrameLocked();
             resetReceiverLocked();
             return queued;
         }
@@ -538,7 +525,7 @@ private:
         return true;
     }
 
-    bool stageReceivedFrameLocked()
+    bool queueReceivedFrameLocked()
     {
         if (rx_frame_admission_slots_ == 0)
         {
@@ -550,7 +537,7 @@ private:
             rx_frame_admission_slots_ = MaxReceiveQueueDepth;
         }
 
-        StagedFrame frame;
+        RawReceiveFrame frame;
         frame.length = raw_length_;
         if (frame.length != 0)
         {
@@ -577,10 +564,10 @@ private:
 
     bool tryPeekReceivedPacketLocked(Packet &packet)
     {
-        StagedFrame frame;
+        RawReceiveFrame frame;
         while (rx_frame_queue_.peek(frame))
         {
-            if (tryBuildReceivedPacketLocked(frame, packet))
+            if (decodeReceivedPacket(frame, packet))
             {
                 return true;
             }
@@ -593,10 +580,10 @@ private:
 
     bool tryPopReceivedPacketLocked(Packet &packet)
     {
-        StagedFrame frame;
+        RawReceiveFrame frame;
         while (rx_frame_queue_.pop(frame))
         {
-            if (tryBuildReceivedPacketLocked(frame, packet))
+            if (decodeReceivedPacket(frame, packet))
             {
                 return true;
             }
@@ -605,8 +592,8 @@ private:
         return false;
     }
 
-    bool tryBuildReceivedPacketLocked(const StagedFrame &frame,
-                                      Packet &packet) const
+    bool decodeReceivedPacket(const RawReceiveFrame &frame,
+                              Packet &packet) const
     {
         if (frame.length < FrameOverhead)
         {
@@ -765,40 +752,41 @@ private:
         return true;
     }
 
-    bool stageTransmit(const Packet &packet,
-                       StagedTransmit &frame)
+    bool encodeTransmitPacket(const Packet &packet,
+                              uint8_t *wire_frame,
+                              size_t &encoded_length)
     {
         if (packet.length > MaxPayloadSize)
         {
             return false;
         }
 
-        frame.encoded_length = 0;
-        if (!appendEncodedByte(frame, FrameDelimiter))
+        encoded_length = 0;
+        if (!appendEncodedByte(wire_frame, encoded_length, FrameDelimiter))
         {
             return false;
         }
 
         uint64_t crc = initialCrcValue();
-        if (!appendEncodedCrcByte(frame, crc, ProtocolVersion) ||
-            !appendEncodedCrcByte(frame, crc, packet.flags) ||
-            !appendEncodedLittleEndianValue(frame, crc, packet.source) ||
-            !appendEncodedLittleEndianValue(frame, crc, packet.destination) ||
-            !appendEncodedLittleEndianValue(frame, crc, static_cast<uint16_t>(packet.length)))
+        if (!appendEncodedCrcByte(wire_frame, encoded_length, crc, ProtocolVersion) ||
+            !appendEncodedCrcByte(wire_frame, encoded_length, crc, packet.flags) ||
+            !appendEncodedLittleEndianValue(wire_frame, encoded_length, crc, packet.source) ||
+            !appendEncodedLittleEndianValue(wire_frame, encoded_length, crc, packet.destination) ||
+            !appendEncodedLittleEndianValue(wire_frame, encoded_length, crc, static_cast<uint16_t>(packet.length)))
         {
             return false;
         }
 
         for (size_t index = 0; index < packet.length; ++index)
         {
-            if (!appendEncodedCrcByte(frame, crc, packet.payload[index]))
+            if (!appendEncodedCrcByte(wire_frame, encoded_length, crc, packet.payload[index]))
             {
                 return false;
             }
         }
 
         const TCrc frame_crc = finalizeCrcValue(crc);
-        if (!appendEncodedLittleEndianValue(frame, frame_crc))
+        if (!appendEncodedLittleEndianValue(wire_frame, encoded_length, frame_crc))
         {
             return false;
         }
@@ -806,25 +794,25 @@ private:
         return true;
     }
 
-    bool emitStagedTransmitLocked(const StagedTransmit &frame)
+    bool emitEncodedFrameLocked(const uint8_t *wire_frame, size_t encoded_length)
     {
         setDriverEnabled(true);
         gpio_.delayMicroseconds(TurnaroundTimeUs);
-        const size_t bytes_written = serial_.write(frame.wire_frame, frame.encoded_length);
+        const size_t bytes_written = serial_.write(wire_frame, encoded_length);
         flushSerial(serial_, 0);
-        if (bytes_written == frame.encoded_length)
+        if (bytes_written == encoded_length)
         {
             gpio_.delayMicroseconds(TurnaroundTimeUs);
         }
         else
         {
             const uint32_t wire_time_us =
-                frameWireTimeUs(frame.encoded_length) + TurnaroundTimeUs;
+                frameWireTimeUs(encoded_length) + TurnaroundTimeUs;
             gpio_.delayMicroseconds(wire_time_us);
         }
         setDriverEnabled(false);
 
-        return bytes_written == frame.encoded_length;
+        return bytes_written == encoded_length;
     }
 
     bool handleFullTransmitQueue(const Packet &packet)
@@ -833,42 +821,49 @@ private:
                                                   Packet>(tx_packet_queue_, packet);
     }
 
-    bool appendEncodedByte(StagedTransmit &frame, uint8_t byte) const
+    bool appendEncodedByte(uint8_t *wire_frame, size_t &encoded_length, uint8_t byte) const
     {
-        if (frame.encoded_length >= sizeof(frame.wire_frame))
+        if (encoded_length >= MaxEncodedFrameSize)
         {
             return false;
         }
 
-        frame.wire_frame[frame.encoded_length++] = byte;
+        wire_frame[encoded_length++] = byte;
         return true;
     }
 
-    bool appendEscapedPayloadByte(StagedTransmit &frame, uint8_t byte) const
+    bool appendEscapedPayloadByte(uint8_t *wire_frame, size_t &encoded_length, uint8_t byte) const
     {
         if (byte == FrameDelimiter || byte == EscapeByte)
         {
-            return appendEncodedByte(frame, EscapeByte) &&
-                   appendEncodedByte(frame, static_cast<uint8_t>(byte ^ EscapeXor));
+            return appendEncodedByte(wire_frame, encoded_length, EscapeByte) &&
+                   appendEncodedByte(wire_frame, encoded_length, static_cast<uint8_t>(byte ^ EscapeXor));
         }
 
-        return appendEncodedByte(frame, byte);
+        return appendEncodedByte(wire_frame, encoded_length, byte);
     }
 
-    bool appendEncodedCrcByte(StagedTransmit &frame, uint64_t &crc, uint8_t byte) const
+    bool appendEncodedCrcByte(uint8_t *wire_frame,
+                              size_t &encoded_length,
+                              uint64_t &crc,
+                              uint8_t byte) const
     {
         crc = updateCrcByte(crc, byte);
-        return appendEscapedPayloadByte(frame, byte);
+        return appendEscapedPayloadByte(wire_frame, encoded_length, byte);
     }
 
     template <typename TValue>
-    bool appendEncodedLittleEndianValue(StagedTransmit &frame, TValue value) const
+    bool appendEncodedLittleEndianValue(uint8_t *wire_frame,
+                                        size_t &encoded_length,
+                                        TValue value) const
     {
         typedef typename std::make_unsigned<TValue>::type UnsignedValue;
         UnsignedValue raw_value = static_cast<UnsignedValue>(value);
         for (size_t index = 0; index < sizeof(TValue); ++index)
         {
-            if (!appendEscapedPayloadByte(frame, static_cast<uint8_t>(raw_value & 0xFFU)))
+            if (!appendEscapedPayloadByte(wire_frame,
+                                          encoded_length,
+                                          static_cast<uint8_t>(raw_value & 0xFFU)))
             {
                 return false;
             }
@@ -879,7 +874,8 @@ private:
     }
 
     template <typename TValue>
-    bool appendEncodedLittleEndianValue(StagedTransmit &frame,
+    bool appendEncodedLittleEndianValue(uint8_t *wire_frame,
+                                        size_t &encoded_length,
                                         uint64_t &crc,
                                         TValue value) const
     {
@@ -888,7 +884,7 @@ private:
         for (size_t index = 0; index < sizeof(TValue); ++index)
         {
             const uint8_t byte = static_cast<uint8_t>(raw_value & 0xFFU);
-            if (!appendEncodedCrcByte(frame, crc, byte))
+            if (!appendEncodedCrcByte(wire_frame, encoded_length, crc, byte))
             {
                 return false;
             }
@@ -1069,7 +1065,7 @@ private:
     mutable Lock lock_;
     int driver_enable_pin_;
     TIdentifier node_id_;
-    PanBusRingBuffer<StagedFrame, MaxReceiveQueueDepth> rx_frame_queue_;
+    PanBusRingBuffer<RawReceiveFrame, MaxReceiveQueueDepth> rx_frame_queue_;
     PanBusRingBuffer<Packet, MaxTransmitQueueDepth> tx_packet_queue_;
     size_t rx_frame_admission_slots_;
     bool receiving_;

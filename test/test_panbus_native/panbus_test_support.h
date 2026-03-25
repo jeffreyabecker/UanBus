@@ -366,5 +366,3 @@ void run_panbus_addressing_tests();
 void run_panbus_receive_tests();
 void run_panbus_channel_tests();
 void run_panbus_format_tests();
-void run_panbus_guard_tests();
-void run_panbus_buffered_tests();

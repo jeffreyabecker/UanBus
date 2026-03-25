@@ -1,10 +1,13 @@
 #pragma once
 
-#include <Arduino.h>
+
 
 #include "UanBusDiscovery.h"
 #include "UanBusT.h"
 #include "UanBusFacadeT.h"
+
+#if defined(ARDUINO)
+#include <Arduino.h>
 
 namespace uan
 {
@@ -88,3 +91,4 @@ namespace uan
 } // namespace uan
 
 using UanBus = uan::ArduinoUanBus;
+#endif

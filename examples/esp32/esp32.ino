@@ -15,11 +15,12 @@ constexpr int kRs485ReceiverEnablePin = 5;
 constexpr int kRs485DriverEnablePin = 4;
 constexpr uint8_t kNodeId = 1;
 
+using Discovery = uan::Discovery<UanBus>;
+
 UanBus Network(kNodeId,
                Serial2,
                kRs485ReceiverEnablePin,
                kRs485DriverEnablePin);
-using Discovery = uan::Discovery<UanBus>;
 
 void handleReceivedFrame(void *, const UanBus::Frame &frame)
 {
@@ -56,7 +57,7 @@ void setup()
   Serial.begin(115200);
   Serial2.begin(UanBus::BaudRate, SERIAL_8N1, kRs485RxPin, kRs485TxPin);
   delay(200);
-  Serial.println("ESP32 Arduino PlatformIO project started");
+  Serial.println("ESP32 Arduino example started");
   Serial.println("RS485 peer network ready");
   Network.onReceive(handleReceivedFrame, NULL);
 }
@@ -66,6 +67,7 @@ void loop()
   static bool led_on = false;
   static unsigned long last_toggle_ms = 0;
   static unsigned long last_announcement_ms = 0;
+
   Discovery::sendEnumerationRequest(Network);
   for (;;)
   {

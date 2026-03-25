@@ -42,7 +42,7 @@ This backlog covers the groundwork needed before `PanBusT` can support interrupt
 - [x] Audit every shared `PanBusT` field and classify it as ISR-owned, foreground-owned, or synchronized: no current member remains ISR-owned; ISR entry points only touch synchronized RX state while serial, GPIO, and TX-only scratch state remain foreground-owned
 - Ownership audit:
 	- `serial_`, `gpio_`, `driver_enable_pin_`, and `node_id_` are foreground-owned configuration and transport endpoints; they are not touched from ISR-facing entry points
-	- `tx_staged_frame_queue_` and `tx_raw_buffer_` are foreground TX staging state; they participate in queued and immediate transmit work, but only while the shared lock guard reports `acquired()`
+	- `tx_staged_frame_queue_` is foreground TX staging state; it holds queued and immediate transmit work, but only while the shared lock guard reports `acquired()`
 	- `lock_` is the synchronization primitive that gates shared receive-side access and is intentionally shared across ISR and foreground entry points
 	- `rx_byte_queue_`, `rx_staged_frame_queue_`, `rx_packet_queue_`, `receiving_`, `escaping_`, `raw_length_`, `expected_length_`, `last_rx_byte_us_`, and `rx_raw_buffer_` are synchronized state; they can be observed or advanced from both ISR-facing ingest and foreground receive progression, but only while the lock guard reports `acquired()`
 - [x] Add the minimal synchronization needed for queue indices, ready flags, and timeout bookkeeping: inject an RAII lock-guard strategy into `PanBusT`, default it to a no-op guard, and instantiate it directly around shared RX state access points

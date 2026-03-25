@@ -16,6 +16,8 @@ template <uint32_t SerialBaudRate,
           typename TCrc,
           typename TTxQueueFullPolicy = panbus_detail::FailTxQueueFullPolicy,
           typename TLock = panbus_detail::NoopLock,
+          size_t ReceiveQueueDepth = 2U,
+          size_t TransmitQueueDepth = 2U,
           typename std::enable_if<panbus_detail::IsValidPanBusConfig<TSerial,
                                                                      TGPIO,
                                                                      TIdentifier,
@@ -334,8 +336,8 @@ private:
     static constexpr uint16_t MaxBackoffSlots = 16U;
     static constexpr uint8_t MaxRetries = 4U;
     static constexpr size_t MaxReceiveByteQueueDepth = 1U + (MTU * 2U);
-    static constexpr size_t MaxReceiveQueueDepth = 2U;
-    static constexpr size_t MaxTransmitQueueDepth = 2U;
+    static constexpr size_t MaxReceiveQueueDepth = ReceiveQueueDepth;
+    static constexpr size_t MaxTransmitQueueDepth = TransmitQueueDepth;
     static constexpr size_t HeaderSize =
         1 + 1 + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
     static constexpr size_t FrameOverhead = HeaderSize + sizeof(TCrc);
@@ -607,14 +609,41 @@ private:
                        uint8_t flags,
                        StagedTransmit &frame)
     {
-        const size_t raw_length =
-            buildRawFrame(destination, payload, payload_length, flags, tx_raw_buffer_);
-        if (raw_length == 0)
+        if (payload_length > MaxPayloadSize)
         {
             return false;
         }
 
-        frame.encoded_length = encodeFrame(tx_raw_buffer_, raw_length, frame.wire_frame);
+        frame.encoded_length = 0;
+        if (!appendEncodedByte(frame, FrameDelimiter))
+        {
+            return false;
+        }
+
+        uint64_t crc = initialCrcValue();
+        if (!appendEncodedCrcByte(frame, crc, ProtocolVersion) ||
+            !appendEncodedCrcByte(frame, crc, flags) ||
+            !appendEncodedLittleEndianValue(frame, crc, node_id_) ||
+            !appendEncodedLittleEndianValue(frame, crc, destination) ||
+            !appendEncodedLittleEndianValue(frame, crc, static_cast<uint16_t>(payload_length)))
+        {
+            return false;
+        }
+
+        for (size_t index = 0; index < payload_length; ++index)
+        {
+            if (!appendEncodedCrcByte(frame, crc, payload[index]))
+            {
+                return false;
+            }
+        }
+
+        const TCrc frame_crc = finalizeCrcValue(crc);
+        if (!appendEncodedLittleEndianValue(frame, frame_crc))
+        {
+            return false;
+        }
+
         return true;
     }
 
@@ -645,61 +674,69 @@ private:
                                                   StagedTransmit>(tx_staged_frame_queue_, frame);
     }
 
-    size_t buildRawFrame(TIdentifier destination,
-                         const uint8_t *payload,
-                         size_t payload_length,
-                         uint8_t flags,
-                         uint8_t *raw_frame)
+    bool appendEncodedByte(StagedTransmit &frame, uint8_t byte) const
     {
-        if (payload_length > MaxPayloadSize)
+        if (frame.encoded_length >= sizeof(frame.wire_frame))
         {
-            return 0;
+            return false;
         }
 
-        const size_t source_offset = 2;
-        const size_t destination_offset = source_offset + IdentifierBytes;
-        const size_t length_offset = destination_offset + IdentifierBytes;
-        const size_t payload_offset = length_offset + sizeof(uint16_t);
-
-        raw_frame[0] = ProtocolVersion;
-        raw_frame[1] = flags;
-        writeLittleEndian(raw_frame + source_offset, node_id_);
-        writeLittleEndian(raw_frame + destination_offset, destination);
-        writeLittleEndian(raw_frame + length_offset,
-                          static_cast<uint16_t>(payload_length));
-        if (payload_length != 0)
-        {
-            memcpy(raw_frame + payload_offset, payload, payload_length);
-        }
-
-        const size_t crc_offset = payload_offset + payload_length;
-        const TCrc crc = computeCrc(raw_frame, crc_offset);
-        writeLittleEndian(raw_frame + crc_offset, crc);
-        return crc_offset + sizeof(TCrc);
+        frame.wire_frame[frame.encoded_length++] = byte;
+        return true;
     }
 
-    size_t encodeFrame(const uint8_t *raw_frame,
-                       size_t raw_length,
-                       uint8_t *wire_frame) const
+    bool appendEscapedPayloadByte(StagedTransmit &frame, uint8_t byte) const
     {
-        size_t encoded_length = 0;
-        wire_frame[encoded_length++] = FrameDelimiter;
-
-        for (size_t index = 0; index < raw_length; ++index)
+        if (byte == FrameDelimiter || byte == EscapeByte)
         {
-            const uint8_t byte = raw_frame[index];
-            if (byte == FrameDelimiter || byte == EscapeByte)
-            {
-                wire_frame[encoded_length++] = EscapeByte;
-                wire_frame[encoded_length++] = byte ^ EscapeXor;
-            }
-            else
-            {
-                wire_frame[encoded_length++] = byte;
-            }
+            return appendEncodedByte(frame, EscapeByte) &&
+                   appendEncodedByte(frame, static_cast<uint8_t>(byte ^ EscapeXor));
         }
 
-        return encoded_length;
+        return appendEncodedByte(frame, byte);
+    }
+
+    bool appendEncodedCrcByte(StagedTransmit &frame, uint64_t &crc, uint8_t byte) const
+    {
+        crc = updateCrcByte(crc, byte);
+        return appendEscapedPayloadByte(frame, byte);
+    }
+
+    template <typename TValue>
+    bool appendEncodedLittleEndianValue(StagedTransmit &frame, TValue value) const
+    {
+        typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+        UnsignedValue raw_value = static_cast<UnsignedValue>(value);
+        for (size_t index = 0; index < sizeof(TValue); ++index)
+        {
+            if (!appendEscapedPayloadByte(frame, static_cast<uint8_t>(raw_value & 0xFFU)))
+            {
+                return false;
+            }
+            raw_value = static_cast<UnsignedValue>(raw_value >> 8U);
+        }
+
+        return true;
+    }
+
+    template <typename TValue>
+    bool appendEncodedLittleEndianValue(StagedTransmit &frame,
+                                        uint64_t &crc,
+                                        TValue value) const
+    {
+        typedef typename std::make_unsigned<TValue>::type UnsignedValue;
+        UnsignedValue raw_value = static_cast<UnsignedValue>(value);
+        for (size_t index = 0; index < sizeof(TValue); ++index)
+        {
+            const uint8_t byte = static_cast<uint8_t>(raw_value & 0xFFU);
+            if (!appendEncodedCrcByte(frame, crc, byte))
+            {
+                return false;
+            }
+            raw_value = static_cast<UnsignedValue>(raw_value >> 8U);
+        }
+
+        return true;
     }
 
     uint16_t randomBackoffSlots(uint8_t attempt) const
@@ -781,32 +818,56 @@ private:
         }
     }
 
-    static TCrc computeCrc(const uint8_t *data, size_t length)
+    static uint64_t crcMaskValue()
+    {
+        const uint32_t width = static_cast<uint32_t>(sizeof(TCrc) * 8U);
+        return (1ULL << width) - 1ULL;
+    }
+
+    static uint64_t initialCrcValue()
+    {
+        return crcMaskValue();
+    }
+
+    static uint64_t updateCrcByte(uint64_t crc, uint8_t byte)
     {
         const uint32_t width = static_cast<uint32_t>(sizeof(TCrc) * 8U);
         const uint64_t top_bit = 1ULL << (width - 1U);
-        const uint64_t mask = (1ULL << width) - 1ULL;
-        uint64_t crc = mask;
+        const uint64_t mask = crcMaskValue();
         const uint64_t polynomial = crcPolynomial();
+
+        crc ^= static_cast<uint64_t>(byte) << (width - 8U);
+        for (uint8_t bit = 0; bit < 8U; ++bit)
+        {
+            if ((crc & top_bit) != 0U)
+            {
+                crc = (crc << 1U) ^ polynomial;
+            }
+            else
+            {
+                crc <<= 1U;
+            }
+            crc &= mask;
+        }
+
+        return crc;
+    }
+
+    static TCrc finalizeCrcValue(uint64_t crc)
+    {
+        return static_cast<TCrc>(crc & crcMaskValue());
+    }
+
+    static TCrc computeCrc(const uint8_t *data, size_t length)
+    {
+        uint64_t crc = initialCrcValue();
 
         for (size_t index = 0; index < length; ++index)
         {
-            crc ^= static_cast<uint64_t>(data[index]) << (width - 8U);
-            for (uint8_t bit = 0; bit < 8U; ++bit)
-            {
-                if ((crc & top_bit) != 0U)
-                {
-                    crc = (crc << 1U) ^ polynomial;
-                }
-                else
-                {
-                    crc <<= 1U;
-                }
-                crc &= mask;
-            }
+            crc = updateCrcByte(crc, data[index]);
         }
 
-        return static_cast<TCrc>(crc & mask);
+        return finalizeCrcValue(crc);
     }
 
     int readPin(int pin) { return gpio_.digitalRead(pin); }
@@ -859,5 +920,4 @@ private:
     size_t expected_length_;
     uint32_t last_rx_byte_us_;
     uint8_t rx_raw_buffer_[MTU];
-    uint8_t tx_raw_buffer_[MTU];
 };

@@ -14,16 +14,11 @@ void test_crc_corruption_rejects_frame(void) {
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 }
 
-void test_protocol_version_mismatch_is_discarded(void) {
+void test_short_header_is_discarded(void) {
   TwoNodeFixture fixture;
-  TestFrameSpec frame;
-  frame.source = 9;
-  frame.destination = 2;
-  frame.control = makeTestControl(2);
-  frame.payload.push_back('v');
-  frame.declared_length = static_cast<uint16_t>(frame.payload.size());
+  const std::vector<uint8_t> encoded = {0x7EU, 0x09U, 0x02U, 0x01U};
 
-  fixture.bus.injectExternal(buildEncodedFrame(frame));
+  fixture.bus.injectExternal(encoded);
 
   TEST_ASSERT_EQUAL_INT(0, fixture.second.bus.available());
 }
@@ -108,7 +103,7 @@ void test_stray_escape_byte_times_out_and_allows_recovery(void) {
 
 void run_uanbus_corruption_tests() {
   RUN_TEST(test_crc_corruption_rejects_frame);
-  RUN_TEST(test_protocol_version_mismatch_is_discarded);
+  RUN_TEST(test_short_header_is_discarded);
   RUN_TEST(test_overlong_length_field_is_rejected);
   RUN_TEST(test_header_corruption_is_rejected_by_crc);
   RUN_TEST(test_corrupted_escape_sequence_does_not_deliver_packet);

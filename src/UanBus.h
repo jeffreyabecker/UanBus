@@ -61,18 +61,11 @@ namespace uan
         using Base::available;
         using Base::BaudRate;
         using Base::BroadcastId;
-        using Base::ControlBytes;
-        using Base::controlData;
-        using Base::ControlDataMask;
-        using Base::DefaultControl;
         using Base::IdentifierBytes;
-        using Base::makeControl;
         using Base::MaxPayloadSize;
         using Base::nodeId;
         using Base::onReceive;
         using Base::poll;
-        using Base::ProtocolVersion;
-        using Base::protocolVersion;
         using Base::receive;
         using Base::send;
         using Base::setNodeId;

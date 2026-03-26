@@ -26,28 +26,9 @@ public:
     using Frame = uanbus_detail::UanBusFrame<Core::MaxPayloadSize>;
 
     static constexpr uint32_t BaudRate = SerialBaudRate;
-    static constexpr size_t ControlBytes = Core::ControlBytes;
     static constexpr size_t IdentifierBytes = Core::IdentifierBytes;
     static constexpr size_t MaxPayloadSize = Core::MaxPayloadSize;
     static constexpr uint8_t BroadcastId = Core::BroadcastId;
-    static constexpr uint8_t ProtocolVersion = Core::ProtocolVersion;
-    static constexpr uint16_t ControlDataMask = Core::ControlDataMask;
-    static constexpr uint16_t DefaultControl = Core::DefaultControl;
-
-    static constexpr uint16_t makeControl(uint16_t control_data = 0)
-    {
-        return Core::makeControl(control_data);
-    }
-
-    static constexpr uint16_t controlData(uint16_t control)
-    {
-        return Core::controlData(control);
-    }
-
-    static constexpr uint8_t protocolVersion(uint16_t control)
-    {
-        return Core::protocolVersion(control);
-    }
 
     UanBusT(uint8_t node_id,
             TSerial &serial,
@@ -105,15 +86,14 @@ public:
 
     bool send(uint8_t destination,
               const uint8_t *payload,
-              size_t payload_length,
-              uint16_t control = DefaultControl)
+              size_t payload_length)
     {
         if (payload == NULL || payload_length > MaxPayloadSize)
         {
             return false;
         }
 
-        return sendFrame(destination, payload, payload_length, control);
+        return sendFrame(destination, payload, payload_length);
     }
 
     bool send(const Frame &frame)
@@ -140,11 +120,10 @@ private:
 
     bool sendFrame(uint8_t destination,
                    const uint8_t *payload,
-                   size_t payload_length,
-                   uint16_t control)
+                   size_t payload_length)
     {
         Frame outbound_frame;
-        if (!core_.makeOutboundFrame(destination, payload, payload_length, control, outbound_frame))
+        if (!core_.makeOutboundFrame(destination, payload, payload_length, outbound_frame))
         {
             return false;
         }

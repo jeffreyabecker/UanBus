@@ -7,7 +7,6 @@ namespace {
 struct CallbackCapture {
   bool called;
   size_t call_count;
-  uint16_t control;
   uint8_t source;
   uint8_t destination;
   size_t length;
@@ -19,6 +18,7 @@ using TestFilterTable = uan::UanBusCallbackFilterTableT<TestUanBusCallbackFacade
 struct FilterCapture {
   uint8_t expected_source;
   uint8_t expected_destination;
+  size_t expected_length;
   CallbackCapture capture;
 };
 
@@ -32,16 +32,15 @@ bool matchDestination(void* context, const TestUanBusCallbackFacade::Frame& fram
   return frame.destination == capture->expected_destination;
 }
 
-bool matchControl(void* context, const TestUanBusCallbackFacade::Frame& frame) {
+bool matchLength(void* context, const TestUanBusCallbackFacade::Frame& frame) {
   const FilterCapture* capture = static_cast<const FilterCapture*>(context);
-  return frame.control == capture->capture.control;
+  return frame.length == capture->expected_length;
 }
 
 void captureFrame(void* context, const TestUanBusCallbackFacade::Frame& frame) {
   CallbackCapture* capture = static_cast<CallbackCapture*>(context);
   capture->called = true;
   ++capture->call_count;
-  capture->control = frame.control;
   capture->source = frame.source;
   capture->destination = frame.destination;
   capture->length = frame.length;
@@ -55,7 +54,6 @@ void captureFilteredFrame(void* context, const TestUanBusCallbackFacade::Frame& 
   CallbackCapture* capture = &filter_capture->capture;
   capture->called = true;
   ++capture->call_count;
-  capture->control = frame.control;
   capture->source = frame.source;
   capture->destination = frame.destination;
   capture->length = frame.length;
@@ -76,7 +74,6 @@ void test_poll_dispatches_registered_receive_callback(void) {
   facade.poll();
 
   TEST_ASSERT_TRUE(capture.called);
-  TEST_ASSERT_EQUAL_HEX16(TestUanBusT::DefaultControl, capture.control);
   TEST_ASSERT_EQUAL_UINT8(1, capture.source);
   TEST_ASSERT_EQUAL_UINT8(2, capture.destination);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), capture.length);
@@ -167,14 +164,14 @@ void test_filter_table_remove_and_capacity_limits(void) {
   first_capture.expected_source = 9;
   second_capture.expected_destination = 2;
   third_capture.expected_source = 9;
-  third_capture.capture.control = TestUanBusT::DefaultControl;
+  third_capture.expected_length = 0;
   frame.source = first_capture.expected_source;
   frame.destination = second_capture.expected_destination;
-  frame.control = TestUanBusT::DefaultControl;
+  frame.length = third_capture.expected_length;
 
   TEST_ASSERT_TRUE(table.set(matchSource, captureFilteredFrame, &first_capture));
   TEST_ASSERT_TRUE(table.set(matchDestination, captureFilteredFrame, &second_capture));
-  TEST_ASSERT_FALSE(table.set(matchControl, captureFilteredFrame, &third_capture));
+  TEST_ASSERT_FALSE(table.set(matchLength, captureFilteredFrame, &third_capture));
   TEST_ASSERT_EQUAL_UINT(2, table.size());
 
   TEST_ASSERT_TRUE(table.remove(matchSource));

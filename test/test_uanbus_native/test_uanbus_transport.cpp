@@ -21,7 +21,6 @@ void test_receive_copies_payload_and_metadata(void) {
   TEST_ASSERT_TRUE(fixture.first.bus.send(2, payload, sizeof(payload)));
 
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_HEX16(TestUanBusT::DefaultControl, result.control);
   TEST_ASSERT_EQUAL_UINT8(1, result.source);
   TEST_ASSERT_EQUAL_UINT8(2, result.destination);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);

@@ -6,7 +6,7 @@ This backlog turns the current simplification note into an implementation-orient
 
 - move to a single public frame struct with owned storage
 - keep simple payload send as the default path
-- keep control helpers essentially as-is
+- remove the generic control field from the public frame and wire header
 - layer the normal application API over the advanced ingest API
 - prefer platform-specific wrappers for GPIO and other platform binding
 
@@ -41,11 +41,11 @@ This backlog turns the current simplification note into an implementation-orient
 - [x] review examples and docs so ordinary callers are not pushed toward frame construction first
 - [x] verify that default control handling remains implicit on the simple send path
 
-### 4. Keep Control Helpers Minimal
+### 4. Remove Control Field Surface
 
-- [x] retain the current helper surface: `makeControl(control_data)`, `controlData(control)`, and `protocolVersion(control)`
-- [x] avoid adding new control-specific convenience APIs unless real usage demands them
-- [x] update docs to consistently describe control as consumer metadata rather than a richer transport feature
+- [x] remove the control field from the public frame and encoded header
+- [x] remove control-specific helpers from the engine and facade API
+- [x] update docs to describe higher-level metadata as payload-level protocol data
 
 ### 5. Layer Normal API Over Advanced Ingest API
 

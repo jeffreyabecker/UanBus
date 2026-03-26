@@ -18,7 +18,7 @@ The main parts of this simplification are now implemented.
 - the public receive path uses a single owned `Frame` type
 - the public advanced send path also uses that same `Frame` type
 - the simple payload send path remains the default
-- control helpers remain small: `makeControl(...)`, `controlData(...)`, and `protocolVersion(...)`
+- the frame header now stays minimal: source, destination, length, payload, CRC
 - the Arduino-facing `UanBus` type is now a thin facade over `ArduinoUanBusEngine`
 - advanced byte-ingest hooks remain available on `UanBusT` / `ArduinoUanBusEngine`, not on the normal `UanBus` facade
 
@@ -28,7 +28,7 @@ The main parts of this simplification are now implemented.
 - Make the common send/receive path obvious.
 - Hide or isolate advanced framing and ingest details.
 - Preserve zero-allocation behavior.
-- Keep control-field handling available without forcing every user to understand packed bits.
+- Keep the frame format compact and unsurprising.
 
 ## Previous Pain Points
 
@@ -66,14 +66,17 @@ These methods are useful for specialized integrations:
 
 But they make the class look more complicated than it needs to for normal foreground usage.
 
-### Control Packing Is Exposed Early
+### Header Metadata Should Stay Minimal
 
-The new 16-bit control field is compact and useful, but the average user probably wants one of two modes:
+The bus layer is intentionally lightweight.
 
-- send normally
-- send with custom control data
+Header fields should therefore be limited to data the transport actually needs:
 
-They do not want to think about version packing on every send.
+- source
+- destination
+- payload length
+
+Application-specific meaning belongs in the payload carried above that transport layer.
 
 ## Proposed Public Shape
 
@@ -99,7 +102,6 @@ Example shape:
 template <size_t PayloadCapacity>
 struct UanBusFrame
 {
-    uint16_t control;
     uint8_t source;
     uint8_t destination;
     size_t length;
@@ -114,7 +116,6 @@ UanBus::Frame frame;
 
 if (bus.receive(frame))
 {
-    // frame.control
     // frame.source
     // frame.destination
     // frame.length
@@ -140,7 +141,6 @@ For advanced usage, the same public frame type can be reused:
 
 ```cpp
 UanBus::Frame frame;
-frame.control = UanBus::makeControl(0x0123U);
 frame.destination = target;
 frame.length = payload_length;
 memcpy(frame.payload, payload, payload_length);
@@ -148,27 +148,19 @@ memcpy(frame.payload, payload, payload_length);
 bus.send(frame);
 ```
 
-This avoids introducing a second public frame-shaped type just to support metadata-aware sends.
+This avoids introducing a second public frame-shaped type just to support advanced sends.
 
-### 3. Surface Control Helpers By Intent
+### 3. Keep Metadata In Payload Space
 
-For now, keep the control helper surface as-is.
+The transport layer does not need a generic control field.
 
-The control field is primarily available for consumer metadata, not as a rich transport-control feature that needs a larger public convenience API.
-
-That means this is not a priority simplification target compared with:
+That means simplification should focus on:
 
 - consolidating to a single public frame struct
 - making receive self-explanatory
 - keeping simple payload send as the default path
 
-The existing helper surface is already sufficient:
-
-- `makeControl(control_data)`
-- `controlData(control)`
-- `protocolVersion(control)`
-
-If later usage shows that applications are doing more structured work with the control bits, this can be revisited. For now, the right move is to avoid growing extra API around metadata that most callers will either leave at the default or treat opaquely.
+If higher-level protocols need message classes, flags, or feature bits, they should encode those values in their payload schema rather than widening the common framing header.
 
 ### 4. Separate Normal API From Advanced Ingest API
 
@@ -414,7 +406,7 @@ The implemented result is:
 - the owned receive path is the default public receive API
 - the simple payload send path remains the default public send API
 - a single public frame struct handles metadata-aware send/receive work
-- control helpers remain minimal
+- the common frame header remains minimal
 - the Arduino-facing wrapper hides templates and advanced ingest hooks from ordinary users
 
 The control helper surface remains essentially unchanged unless real usage demonstrates a stronger need.

@@ -13,7 +13,6 @@ namespace uanbus_detail
     {
         static constexpr size_t PayloadCapacity = TPayloadCapacity;
 
-        uint16_t control;
         uint8_t source;
         uint8_t destination;
         size_t length;
@@ -25,17 +24,10 @@ namespace uanbus_detail
     {
     public:
         static constexpr size_t IdentifierBytes = sizeof(uint8_t);
-        static constexpr size_t ControlBytes = sizeof(uint16_t);
-        static constexpr uint8_t ProtocolVersion = 1;
-        static constexpr uint8_t VersionBits = 4;
-        static constexpr uint8_t ControlDataBits = 16 - VersionBits;
-        static constexpr uint16_t ControlDataMask = static_cast<uint16_t>((1U << ControlDataBits) - 1U);
-        static constexpr uint8_t VersionShift = ControlDataBits;
         static constexpr size_t MaxPayloadSize =
-            MTU - (ControlBytes + IdentifierBytes + IdentifierBytes + sizeof(uint16_t) + sizeof(uint16_t));
+            MTU - (IdentifierBytes + IdentifierBytes + sizeof(uint16_t) + sizeof(uint16_t));
         static constexpr uint8_t BroadcastId = std::numeric_limits<uint8_t>::max();
         static constexpr size_t MaxEncodedFrameSize = 1 + (MTU * 2U);
-        static constexpr uint16_t DefaultControl = static_cast<uint16_t>(ProtocolVersion) << VersionShift;
 
         using Frame = UanBusFrame<MaxPayloadSize>;
 
@@ -50,26 +42,6 @@ namespace uanbus_detail
               frame_length_(0),
               last_byte_us_(0)
         {
-        }
-
-        static constexpr uint16_t makeControl(uint16_t control_data = 0)
-        {
-            return static_cast<uint16_t>(DefaultControl | (control_data & ControlDataMask));
-        }
-
-        static constexpr uint16_t controlData(uint16_t control)
-        {
-            return static_cast<uint16_t>(control & ControlDataMask);
-        }
-
-        static constexpr uint8_t versionFromControl(uint16_t control)
-        {
-            return static_cast<uint8_t>(control >> VersionShift);
-        }
-
-        static constexpr uint8_t protocolVersion(uint16_t control)
-        {
-            return versionFromControl(control);
         }
 
         void poll(uint32_t now_us, uint32_t receive_timeout_us)
@@ -158,12 +130,11 @@ namespace uanbus_detail
             }
 
             const uint8_t *frame_bytes = buffered_frame_bytes_;
-            const size_t source_offset = ControlBytes;
+            const size_t source_offset = 0;
             const size_t destination_offset = source_offset + IdentifierBytes;
             const size_t length_offset = destination_offset + IdentifierBytes;
             const size_t payload_offset = length_offset + sizeof(uint16_t);
 
-            frame.control = readLittleEndian<uint16_t>(frame_bytes);
             frame.source = frame_bytes[source_offset];
             frame.destination = frame_bytes[destination_offset];
             frame.length = readLittleEndian<uint16_t>(&frame_bytes[length_offset]);
@@ -189,7 +160,6 @@ namespace uanbus_detail
         bool makeOutboundFrame(uint8_t destination,
                                const uint8_t *payload,
                                size_t payload_length,
-                               uint16_t control,
                                Frame &frame) const
         {
             if (payload == NULL || payload_length > MaxPayloadSize)
@@ -197,7 +167,6 @@ namespace uanbus_detail
                 return false;
             }
 
-            frame.control = makeControl(control);
             frame.source = node_id;
             frame.destination = destination;
             frame.length = payload_length;
@@ -216,7 +185,6 @@ namespace uanbus_detail
                 return false;
             }
 
-            frame.control = makeControl(input.control);
             frame.source = node_id;
             frame.destination = input.destination;
             frame.length = input.length;
@@ -237,8 +205,6 @@ namespace uanbus_detail
                 return false;
             }
 
-            const uint16_t control = makeControl(frame.control);
-
             encoded_size = 0;
             if (!appendFrameByte(encoded_frame, encoded_size, FrameDelimiter))
             {
@@ -246,8 +212,7 @@ namespace uanbus_detail
             }
 
             uint64_t crc = initialCrcValue();
-            if (!appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, control) ||
-                !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.source) ||
+            if (!appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.source) ||
                 !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, frame.destination) ||
                 !appendLittleEndianFrameValue(encoded_frame, encoded_size, crc, static_cast<uint16_t>(frame.length)))
             {
@@ -276,7 +241,7 @@ namespace uanbus_detail
         static constexpr uint8_t EscapeByte = 0x7D;
         static constexpr uint8_t EscapeXor = 0x20;
         static constexpr size_t HeaderSize =
-            ControlBytes + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
+            IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
         static constexpr size_t MinimumFrameSize = HeaderSize + sizeof(uint16_t);
 
         static uint32_t elapsedMicros(uint32_t start_us, uint32_t now_us)
@@ -305,12 +270,6 @@ namespace uanbus_detail
                 return false;
             }
 
-            const uint16_t control = readLittleEndian<uint16_t>(frame_bytes);
-            if (versionFromControl(control) != ProtocolVersion)
-            {
-                return false;
-            }
-
             const size_t crc_offset = frame_size - sizeof(uint16_t);
             const uint16_t expected_crc = readLittleEndian<uint16_t>(&frame_bytes[crc_offset]);
             const uint16_t computed_crc = computeCrc(frame_bytes, crc_offset);
@@ -319,7 +278,7 @@ namespace uanbus_detail
                 return false;
             }
 
-            const size_t source_offset = ControlBytes;
+            const size_t source_offset = 0;
             const size_t destination_offset = source_offset + IdentifierBytes;
             const size_t length_offset = destination_offset + IdentifierBytes;
             const uint16_t payload_length =
@@ -359,7 +318,7 @@ namespace uanbus_detail
 
         static constexpr size_t payloadStartOffset()
         {
-            return ControlBytes + IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
+            return IdentifierBytes + IdentifierBytes + sizeof(uint16_t);
         }
 
         template <typename TValue>

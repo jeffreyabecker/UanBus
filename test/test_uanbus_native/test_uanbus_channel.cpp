@@ -143,7 +143,6 @@ void test_send_accepts_public_frame(void) {
   TestUanBusT::Frame result = {};
   static const uint8_t payload[] = {'f', 'r', 'm'};
 
-  frame.control = 0x0234U;
   frame.source = 99;
   frame.destination = 2;
   frame.length = sizeof(payload);
@@ -151,7 +150,6 @@ void test_send_accepts_public_frame(void) {
 
   TEST_ASSERT_TRUE(fixture.first.bus.send(frame));
   TEST_ASSERT_TRUE(fixture.second.bus.receive(result));
-  TEST_ASSERT_EQUAL_HEX16(TestUanBusT::makeControl(0x0234U), result.control);
   TEST_ASSERT_EQUAL_UINT(1, result.source);
   TEST_ASSERT_EQUAL_UINT(2, result.destination);
   TEST_ASSERT_EQUAL_UINT(sizeof(payload), result.length);

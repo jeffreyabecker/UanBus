@@ -125,7 +125,7 @@ namespace uanbus_detail
     struct IsValidUanBusConfig
         : std::integral_constant<
               bool,
-              (MTU - (1U + 1U + sizeof(uint8_t) + sizeof(uint8_t) +
+              (MTU - (sizeof(uint8_t) + sizeof(uint8_t) +
                   sizeof(uint16_t) + sizeof(uint16_t)) <=
                static_cast<size_t>(std::numeric_limits<int>::max())) &&
                   HasSerialWrite<TSerial>::value &&
@@ -141,7 +141,7 @@ namespace uanbus_detail
                   HasRandomSeed<TGPIO>::value &&
                   HasRandom<TGPIO>::value &&
                   (SerialBaudRate > 0U) &&
-                  (MTU > (1U + 1U + sizeof(uint8_t) + sizeof(uint8_t) +
+                  (MTU > (sizeof(uint8_t) + sizeof(uint8_t) +
                       sizeof(uint16_t) + sizeof(uint16_t)))>
     {
     };

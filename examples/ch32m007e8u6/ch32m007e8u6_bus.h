@@ -18,6 +18,8 @@ namespace ch32m007e8u6
     constexpr uint32_t kRs485DriverEnablePin = PC1;
     constexpr uint32_t kBusRxPin = PA2;
     constexpr uint32_t kBusTxPin = PA3;
+    constexpr uint32_t kWs2812DataPin = PC6;
+    constexpr uint32_t kStripPowerEnablePin = PD4;
 
     class Ch32Usart2
     {
@@ -196,9 +198,11 @@ namespace ch32m007e8u6
         funPinMode(kLedPin, GPIO_CFGLR_OUT_10Mhz_PP);
         funPinMode(kRs485ReceiverEnablePin, GPIO_CFGLR_OUT_10Mhz_PP);
         funPinMode(kRs485DriverEnablePin, GPIO_CFGLR_OUT_10Mhz_PP);
+        funPinMode(kStripPowerEnablePin, GPIO_CFGLR_OUT_10Mhz_PP);
 
         funDigitalWrite(kLedPin, FUN_LOW);
         funDigitalWrite(kRs485ReceiverEnablePin, FUN_LOW);
         funDigitalWrite(kRs485DriverEnablePin, FUN_LOW);
+        funDigitalWrite(kStripPowerEnablePin, FUN_LOW);
     }
 } // namespace ch32m007e8u6

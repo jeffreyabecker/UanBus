@@ -2,14 +2,18 @@
 
 #include "ch32m007e8u6_demo.h"
 
+namespace
+{
+ch32m007e8u6::DemoApp App;
+}
+
 int main()
 {
     SystemInit();
-    ch32m007e8u6::DemoApp app;
-    app.setup();
+    App.setup();
 
     for (;;)
     {
-        app.loop();
+        App.loop();
     }
 }
